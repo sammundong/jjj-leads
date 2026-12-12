@@ -21,3 +21,8 @@ LEDGER_WINDOW_DAYS = 56
 
 # 조회구분(명세 예시값). probe에서 정상 동작 확인됨.
 INQRY_DIV = "1"
+
+# data.go.kr 연결 안정화: 페이지 사이 간격(초), 페이지별 재시도 횟수·백오프(초)
+PAGE_DELAY = 0.3
+PAGE_RETRIES = 4
+RETRY_BACKOFF = 1.5
