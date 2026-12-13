@@ -64,13 +64,6 @@ def _digits(value):
     return re.sub(r"\D", "", str(value or ""))
 
 
-def same_name(a, b):
-    """'(주)가나건설'과 '가나건설 주식회사'를 같은 이름으로 본다."""
-    def norm(text):
-        return re.sub(r"주식회사|유한회사|\(주\)|\(유\)|㈜|\s", "", str(text or ""))
-    return bool(norm(a)) and norm(a) == norm(b)
-
-
 def to_row(lead, item, today):
     """API 응답 한 건에서 회사 정보만 고른다. 대표자 이름 등 다른 칸은 읽지 않는다."""
     address = " ".join(
@@ -107,26 +100,6 @@ def fetch(key, lead, session, today):
     return None
 
 
-def fetch_by_name(key, lead, session, today):
-    """사업자번호를 모를 때 회사 이름으로 찾는다. 이름이 같은 회사가 딱 하나일 때만 받는다."""
-    name = lead.get("원청", "")
-    if not name:
-        return None
-    url = config.CORP_BASE + config.CORP_BASIC_INFO
-    for div in config.CORP_INQRY_DIVS:
-        params = {
-            "serviceKey": key, "inqryDiv": div, "corpNm": name,
-            "type": "json", "numOfRows": 20, "pageNo": 1,
-        }
-        _, items = _items(_get_json(session, url, params, key, retries=2))
-        matches = [it for it in items if same_name(it.get("corpNm"), name)]
-        if len({_digits(it.get("bizno")) for it in matches}) == 1:
-            return to_row(lead, matches[0], today)
-        if items:
-            return None  # 조회는 됐지만 어느 회사인지 가릴 수 없다
-    return None
-
-
 def fill(key, leads, path, today=None):
     """리드에 기업전화·회사주소·홈페이지를 붙인다. (저장분에서 채운 수, API로 새로 채운 수, API 상태)"""
     today = today or date.today()
@@ -138,10 +111,10 @@ def fill(key, leads, path, today=None):
         row = find(rows, lead)
         if row:
             cached += 1
-        elif api != "실패":
+        elif lead.get("사업자번호") and api != "실패":
+            # 회사 이름으로는 조회되지 않는다(2026-12-13 확인). 사업자번호가 있어야 한다.
             try:
-                lookup = fetch if lead.get("사업자번호") else fetch_by_name
-                row = lookup(key, lead, session, today)
+                row = fetch(key, lead, session, today)
                 api = "정상"
             except (RuntimeError, requests.RequestException):
                 # 활용신청이 안 됐거나 한도를 넘었다. 남은 회사는 저장분만 쓴다.
