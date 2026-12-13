@@ -57,9 +57,9 @@ def test_write_creates_readable_excel(tmp_path):
     # 프로그램이 채우는 직종·근무 위치 말고는 사람이 채우는 칸이라 비어 있어야 한다.
     for blank in set(form) - {"직종", "근무 위치"}:
         assert first[blank].value is None
-    assert "추정" in notes["A8"].value
+    assert any("추정" in (c.value or "") for c in notes["A"])
     headers = [c.value for c in call[1]]
-    assert headers == calllist.COLS + calllist.CALL_COLS
+    assert headers == calllist.COLS + calllist.CALL_COLS + ["기업 전화번호", "회사 주소", "홈페이지"]
     assert (call.max_row, ranged.max_row, full.max_row) == (2, 3, 4)
     assert full["B2"].value == "큰건설"
 
@@ -72,6 +72,20 @@ def test_write_creates_readable_excel(tmp_path):
     assert row["계약구분"].value == "신규"
     assert row["출처"].hyperlink.target == "https://example.com/a?b=1"
     assert row["통화 상태"].value == "전화 전"
+    assert row["기업 전화번호"].value is None
+
+
+def test_company_phone_goes_to_call_and_draft_sheets(tmp_path):
+    lead = dict(_lead("가나건설", 1_250_000_000), 기업전화="051-123-4567", 홈페이지="https://example.com")
+    calllist.write(tmp_path, "2026-12-14", [lead], [lead], [lead])
+    wb = load_workbook(tmp_path / "call_list_2026-12-14.xlsx")
+    call, draft = wb["전화 목록"], wb[calllist.DRAFT_TITLE]
+    call_row = dict(zip([c.value for c in call[1]], call[2]))
+    draft_row = dict(zip([c.value for c in draft[1]], draft[2]))
+    assert call_row["기업 전화번호"].value == "051-123-4567"
+    assert call_row["홈페이지"].value == "https://example.com"
+    assert draft_row["기업 전화번호"].value == "051-123-4567"
+    assert draft_row["담당자 전화번호"].value is None
 
 
 def test_write_handles_empty_list(tmp_path):
