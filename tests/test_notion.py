@@ -73,8 +73,8 @@ def test_pick_skips_recent_company_and_site():
 def test_publish_creates_db_once_and_rerun_adds_nothing():
     client = FakeClient()
     leads = [_lead(f"업체{i}", f"현장{i}", str(i)) for i in range(50)]
-    assert notion.publish(client, leads, TODAY) == config.NOTION_TOP
-    assert notion.publish(client, leads, TODAY) == 0
+    assert len(notion.publish(client, leads, TODAY)) == config.NOTION_TOP
+    assert notion.publish(client, leads, TODAY) == []
     assert len(client.pages) == config.NOTION_TOP
 
 
