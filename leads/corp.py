@@ -76,14 +76,27 @@ def to_row(lead, item, today):
     }
 
 
+_working_div = []  # 결과가 나온 조회구분 값을 기억해 다음 회사부터 그것만 쓴다
+
+
 def fetch(key, lead, session, today):
-    params = {
-        "serviceKey": key, "inqryDiv": config.CORP_INQRY_DIV, "bizno": lead["사업자번호"],
-        "type": "json", "numOfRows": 5, "pageNo": 1,
-    }
+    """사업자등록번호로 조회한다. 조회구분 값의 뜻이 명세에 없어 후보를 차례로 써 본다."""
     url = config.CORP_BASE + config.CORP_BASIC_INFO
-    _, items = _items(_get_json(session, url, params, key, retries=2))
-    return to_row(lead, items[0], today) if items else None
+    for div in _working_div or config.CORP_INQRY_DIVS:
+        params = {
+            "serviceKey": key, "inqryDiv": div, "bizno": lead["사업자번호"],
+            "type": "json", "numOfRows": 5, "pageNo": 1,
+        }
+        _, items = _items(_get_json(session, url, params, key, retries=2))
+        # 다른 회사가 섞여 오지 않게 사업자번호가 같은 항목만 받는다.
+        items = [
+            it for it in items
+            if re.sub(r"\D", "", str(it.get("bizno", ""))) == lead["사업자번호"]
+        ]
+        if items:
+            _working_div[:] = [div]
+            return to_row(lead, items[0], today)
+    return None
 
 
 def fill(key, leads, path, today=None):
