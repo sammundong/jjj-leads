@@ -10,7 +10,9 @@ TODAY = date(2026, 12, 14)
 def _lead(corp, won, site="현장"):
     return {
         "원청": corp, "현장명": site, "규모": won, "날짜": "2026-12-11", "점수": 0.9,
-        "발주기관": "부산광역시", "출처": "https://example.com/a?b=1", "untyCntrctNo": corp,
+        "발주기관": "부산광역시", "수요기관": "부산광역시 사하구", "지역": "부산",
+        "계약구분": "신규", "공종": "건축공사", "착공일": "2026-12-15", "준공일": "",
+        "계약방법": "제한경쟁", "출처": "https://example.com/a?b=1", "untyCntrctNo": corp,
     }
 
 
@@ -26,26 +28,34 @@ def test_markdown_escapes_pipe_and_newline():
     md = calllist.to_markdown([_lead("가나건설", 1_250_000_000, "A|B\n공사")], "2026-12-14")
     row = md.splitlines()[-1]
     assert "A\\|B 공사" in row
-    assert "12.5" in row
+    assert "12.5" in row and "신규" in row and "부산" in row
     assert "[계약 보기](<https://example.com/a?b=1>)" in row
 
 
 def test_write_creates_readable_excel(tmp_path):
+    big = _lead("큰건설", config.CALL_MAX_WON * 2)
     pool = [_lead("가나건설", 1_250_000_000, "=1+1\x0b"), _lead("다라건설", 900_000_000)]
-    calllist.write(tmp_path, "2026-12-14", pool[:1], pool)
+    calllist.write(tmp_path, "2026-12-14", pool[:1], pool, [big] + pool)
     assert (tmp_path / "call_list_2026-12-14.md").exists()
 
     wb = load_workbook(tmp_path / "call_list_2026-12-14.xlsx")
-    call, full = wb.worksheets
-    assert [c.value for c in call[1]] == calllist.COLS + calllist.CALL_COLS
-    assert (call.max_row, full.max_row) == (2, 3)
-    assert call["C2"].value == "=1+1" and call["C2"].data_type == "s"
-    assert call["D2"].value == 12.5
-    assert call["E2"].value.date() == date(2026, 12, 11)
-    assert call["G2"].hyperlink.target == "https://example.com/a?b=1"
-    assert call["H2"].value == "전화 전"
+    call, ranged, full = wb.worksheets
+    headers = [c.value for c in call[1]]
+    assert headers == calllist.COLS + calllist.CALL_COLS
+    assert (call.max_row, ranged.max_row, full.max_row) == (2, 3, 4)
+    assert full["B2"].value == "큰건설"
+
+    row = dict(zip(headers, call[2]))
+    assert row["현장명"].value == "=1+1" and row["현장명"].data_type == "s"
+    assert row["규모(억원)"].value == 12.5
+    assert row["계약일"].value.date() == date(2026, 12, 11)
+    assert row["착공일"].value.date() == date(2026, 12, 15)
+    assert row["준공일"].value in ("", None)
+    assert row["계약구분"].value == "신규"
+    assert row["출처"].hyperlink.target == "https://example.com/a?b=1"
+    assert row["통화 상태"].value == "전화 전"
 
 
 def test_write_handles_empty_list(tmp_path):
-    calllist.write(tmp_path, "2026-12-14", [], [])
+    calllist.write(tmp_path, "2026-12-14", [], [], [])
     assert (tmp_path / "call_list_2026-12-14.xlsx").exists()
