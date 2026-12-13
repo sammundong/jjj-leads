@@ -1,14 +1,14 @@
 name: 리드 수집 (collect, dry-run)
 
-# 1단계: 전국 공사계약을 수집·거르기 해 output/ 에 저장한다. 수동 실행만.
-# 노션 출력은 아직 붙지 않았다(2단계). 전화번호·개인정보는 저장 전에 버린다.
+# 전국 공사계약을 수집·거르기 해 output/ 에 저장한다. 수동 실행만.
+# 노션은 건드리지 않는다. 전화번호·개인정보는 저장 전에 버린다.
 on:
   workflow_dispatch:
     inputs:
       top:
-        description: "상위 몇 개만 남길지 (0=전부)"
+        description: "csv·json에 남길 상위 건수 (0=전부, 약 15MB). 엑셀에는 항상 전부 들어간다"
         required: false
-        default: "0"
+        default: "300"
       days:
         description: "최근 며칠 계약을 모을지"
         required: false
@@ -17,10 +17,13 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: collect
+
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,4 +43,5 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add output
           git diff --cached --quiet || git commit -m "리드 수집 결과 저장"
+          git pull --rebase
           git push
