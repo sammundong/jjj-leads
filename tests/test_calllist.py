@@ -1,5 +1,7 @@
 from datetime import date
 
+from openpyxl import load_workbook
+
 from leads import calllist, config
 
 TODAY = date(2026, 12, 14)
@@ -28,8 +30,22 @@ def test_markdown_escapes_pipe_and_newline():
     assert "[계약 보기](<https://example.com/a?b=1>)" in row
 
 
-def test_write_creates_both_files(tmp_path):
-    calllist.write(tmp_path, "2026-12-14", [_lead("가나건설", 1_000_000_000)])
+def test_write_creates_readable_excel(tmp_path):
+    pool = [_lead("가나건설", 1_250_000_000, "=1+1\x0b"), _lead("다라건설", 900_000_000)]
+    calllist.write(tmp_path, "2026-12-14", pool[:1], pool)
     assert (tmp_path / "call_list_2026-12-14.md").exists()
-    text = (tmp_path / "call_list_2026-12-14.csv").read_text(encoding="utf-8-sig")
-    assert text.splitlines()[0] == ",".join(calllist.COLS)
+
+    wb = load_workbook(tmp_path / "call_list_2026-12-14.xlsx")
+    call, full = wb.worksheets
+    assert [c.value for c in call[1]] == calllist.COLS + calllist.CALL_COLS
+    assert (call.max_row, full.max_row) == (2, 3)
+    assert call["C2"].value == "=1+1" and call["C2"].data_type == "s"
+    assert call["D2"].value == 12.5
+    assert call["E2"].value.date() == date(2026, 12, 11)
+    assert call["G2"].hyperlink.target == "https://example.com/a?b=1"
+    assert call["H2"].value == "전화 전"
+
+
+def test_write_handles_empty_list(tmp_path):
+    calllist.write(tmp_path, "2026-12-14", [], [])
+    assert (tmp_path / "call_list_2026-12-14.xlsx").exists()
