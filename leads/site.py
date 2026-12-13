@@ -40,7 +40,10 @@ def add_site_info(key, leads, limit=config.SITE_INFO_MAX):
         asked += 1
         try:
             _, items = _items(_get_json(session, url, params, key, retries=2))
-        except (RuntimeError, requests.RequestException):
+        except (RuntimeError, requests.RequestException) as exc:
+            response = getattr(exc, "response", None)
+            if response is not None and response.status_code == 429:
+                break  # 하루 호출 한도를 다 썼다. 더 불러도 소용없다.
             fails += 1
             if fails >= _MAX_FAILS:
                 break
