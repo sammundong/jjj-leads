@@ -61,6 +61,6 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
     else:
         # dry-run은 노션을 읽지 않으므로 지난 8주 발행분이 빠지지 않는다.
         chosen = notion.pick(to_call, [], today)
-    calllist.write(OUT, stamp, chosen)
-    print(f"전화 목록: 금액 범위 안 {len(to_call)}건 중 {len(chosen)}곳, output/call_list_{stamp}.md")
+    calllist.write(OUT, stamp, chosen, to_call)
+    print(f"전화 목록: 금액 범위 안 {len(to_call)}건 중 {len(chosen)}곳, output/call_list_{stamp}.xlsx")
     return 0
