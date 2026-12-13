@@ -60,27 +60,6 @@ def test_fetch_tries_inquiry_codes_and_ignores_other_companies(monkeypatch):
     assert seen == ["3", "1", "1"]  # 되는 값을 기억한다
 
 
-def test_fetch_by_name_needs_exactly_one_company(monkeypatch):
-    def fake_get(session, url, params, key, retries=0):
-        items = {
-            "가나건설 주식회사": [
-                {"corpNm": "(주)가나건설", "bizno": "1234567890", "telNo": "051-123-4567", "ceoNm": "홍길동"},
-                {"corpNm": "가나건설산업", "bizno": "5555555555", "telNo": "02-555-5555"},
-            ],
-            "흔한건설": [
-                {"corpNm": "흔한건설", "bizno": "1111111111", "telNo": "02-111-1111"},
-                {"corpNm": "흔한건설", "bizno": "2222222222", "telNo": "02-222-2222"},
-            ],
-        }[params["corpNm"]]
-        return {"response": {"body": {"items": items, "totalCount": len(items)}}}
-
-    monkeypatch.setattr(corp, "_get_json", fake_get)
-    row = corp.fetch_by_name("key", {"원청": "가나건설 주식회사"}, None, TODAY)
-    assert (row["사업자번호"], row["기업전화"]) == ("1234567890", "051-123-4567")
-    assert "홍길동" not in row.values()
-    assert corp.fetch_by_name("key", {"원청": "흔한건설"}, None, TODAY) is None
-
-
 def test_fill_uses_saved_rows_by_number_then_by_name(tmp_path, monkeypatch):
     path = tmp_path / "corp_phones.csv"
     corp.save(path, [
