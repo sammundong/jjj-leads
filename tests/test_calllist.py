@@ -12,7 +12,7 @@ def _lead(corp, won, site="현장"):
         "원청": corp, "현장명": site, "규모": won, "날짜": "2026-12-11", "점수": 0.9,
         "발주기관": "부산광역시", "수요기관": "부산광역시 사하구", "지역": "부산",
         "계약구분": "신규", "공종": "건축공사", "착공일": "2026-12-15", "준공일": "",
-        "계약방법": "제한경쟁", "출처": "https://example.com/a?b=1", "untyCntrctNo": corp,
+        "계약방법": "제한경쟁", "직종": "형틀목공, 철근공", "출처": "https://example.com/a?b=1", "untyCntrctNo": corp,
     }
 
 
@@ -40,11 +40,16 @@ def test_write_creates_readable_excel(tmp_path):
 
     wb = load_workbook(tmp_path / "call_list_2026-12-14.xlsx")
     call, ranged, full, draft, notes = wb.worksheets
-    assert draft.title == calllist.DRAFT_TITLE and draft.max_row == 2
-    draft_row = dict(zip([c.value for c in draft[1]], draft[2]))
-    assert draft_row["현장 위치"].value == "부산"
-    assert draft_row["업체 확인"].value == "미확인"
-    assert draft_row["확인된 인원"].value is None
+    # 직종 하나에 한 줄. _lead의 직종은 "형틀목공, 철근공" 두 개다.
+    assert draft.title == calllist.DRAFT_TITLE and draft.max_row == 3
+    draft_headers = [c.value for c in draft[1]]
+    first, second = (dict(zip(draft_headers, draft[r])) for r in (2, 3))
+    assert (first["직종"].value, second["직종"].value) == ("형틀목공", "철근공")
+    assert first["현장 위치"].value == "부산"
+    assert first["업체 확인"].value == "미확인"
+    # 담당자·인원·날짜는 사람이 채우는 칸이라 비어 있어야 한다.
+    for blank in ("담당자(통화에서 확인)", "담당자 연락 방법", "모집 인원", "근무 시작일", "일당(원)"):
+        assert first[blank].value is None
     assert "추정" in notes["A8"].value
     headers = [c.value for c in call[1]]
     assert headers == calllist.COLS + calllist.CALL_COLS
