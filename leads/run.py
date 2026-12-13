@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import config, notion, select
+from . import calllist, config, notion, select
 from .build import build_leads
 from .collect import api_key, collect_contracts
 
@@ -42,6 +42,7 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
     leads = select.drop_excluded(leads, select.load_exclude())
     leads = select.dedup(leads)
     leads = select.score(leads, today=today)
+    to_call = calllist.candidates(leads, today)
     leads = select.top_n(leads, top)
 
     _write(stamp, leads)
@@ -55,6 +56,11 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
         head = leads[0]
         print(f"최고점 예시: {head['점수']} | {head['원청']} | {head['현장명'][:30]} | {head['규모']:,}원")
     if client:
-        added = notion.publish(client, leads, today)
-        print(f"노션: {added}곳 추가")
+        chosen = notion.publish(client, to_call, today)
+        print(f"노션: {len(chosen)}곳 추가")
+    else:
+        # dry-run은 노션을 읽지 않으므로 지난 8주 발행분이 빠지지 않는다.
+        chosen = notion.pick(to_call, [], today)
+    calllist.write(OUT, stamp, chosen)
+    print(f"전화 목록: 금액 범위 안 {len(to_call)}건 중 {len(chosen)}곳, output/call_list_{stamp}.md")
     return 0

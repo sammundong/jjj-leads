@@ -187,4 +187,4 @@ def publish(client, leads, today):
             "/pages",
             {"parent": {"database_id": db_id}, "properties": to_properties(lead, today)},
         )
-    return len(chosen)
+    return chosen
