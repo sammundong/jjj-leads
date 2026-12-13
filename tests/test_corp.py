@@ -39,6 +39,27 @@ def test_to_row_never_keeps_representative_name():
     assert "홍길동" not in row.values()
 
 
+def test_fetch_tries_inquiry_codes_and_ignores_other_companies(monkeypatch):
+    seen = []
+
+    def fake_get(session, url, params, key, retries=0):
+        seen.append(params["inqryDiv"])
+        if params["inqryDiv"] == "3":
+            items = [{"bizno": "9999999999", "telNo": "02-000-0000"}]  # 다른 회사
+        else:
+            items = [{"bizno": "2248159523", "telNo": "033-111-2222", "ceoNm": "홍길동"}]
+        return {"response": {"body": {"items": items, "totalCount": 1}}}
+
+    monkeypatch.setattr(corp, "_get_json", fake_get)
+    monkeypatch.setattr(corp, "_working_div", [])
+    lead = {"사업자번호": "2248159523", "원청": "대호건설"}
+    row = corp.fetch("key", lead, None, TODAY)
+    assert row["기업전화"] == "033-111-2222"
+    assert seen == ["3", "1"]
+    corp.fetch("key", lead, None, TODAY)
+    assert seen == ["3", "1", "1"]  # 되는 값을 기억한다
+
+
 def test_fill_uses_saved_rows_by_number_then_by_name(tmp_path, monkeypatch):
     path = tmp_path / "corp_phones.csv"
     corp.save(path, [
