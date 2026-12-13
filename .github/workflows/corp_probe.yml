@@ -1,0 +1,26 @@
+name: 조달업체 API 확인 (corp probe)
+
+# 회사 한 곳으로 조달업체 기본정보 API가 되는지 본다. 파일은 바꾸지 않는다. 수동 실행만.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 단위 테스트
+        run: python -m pytest -q
+      - name: 조달업체 기본정보 1건 조회
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: python -m leads.corp_probe
