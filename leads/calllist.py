@@ -15,22 +15,50 @@ FIELDS = [
     ("원청", "원청", 30),
     ("현장명", "현장명", 55),
     ("지역(추정)", "지역", 11),
+    ("현장지역", "현장지역", 18),
     ("규모(억원)", "규모", 11),
     ("계약구분", "계약구분", 10),
     ("공종", "공종", 20),
+    ("업종", "업종", 20),
     ("착공일", "착공일", 12),
     ("준공일", "준공일", 12),
+    ("공사일수", "공사일수", 10),
+    ("연인원(추정)", "연인원", 13),
+    ("하루 인원(추정)", "하루인원", 13),
+    ("필요 직종(추정)", "직종", 32),
     ("계약일", "날짜", 12),
     ("수요기관", "수요기관", 28),
     ("발주기관", "발주기관", 28),
     ("계약방법", "계약방법", 11),
 ]
 COLS = ["순위"] + [name for name, _, _ in FIELDS] + ["출처"]
-MD_KEYS = ["원청", "현장명", "지역", "규모", "계약구분", "공종", "착공일", "준공일"]
+MD_KEYS = [
+    "원청", "현장명", "지역", "현장지역", "규모", "계약구분", "공종",
+    "착공일", "준공일", "하루인원", "직종",
+]
 DATE_KEYS = {"착공일", "준공일", "날짜"}
 # 통화 기록 칸. 전화번호·담당자 칸은 만들지 않는다.
 CALL_COLS = ["통화 상태", "통화일"]
 CALL_STATES = ["전화 전", "통화함", "다시 걸기", "제외"]
+
+# 직직직 등록 초안 시트: (열 이름, 리드 키 또는 None, 너비). None은 사람이 채우는 칸이다.
+DRAFT_TITLE = "직직직 등록 초안"
+DRAFT_STATES = ["미확인", "확인됨", "등록함", "등록 안 함"]
+DRAFT_COLS = [
+    ("현장명", "현장명", 55),
+    ("현장 위치", "현장위치", 18),
+    ("원청", "원청", 30),
+    ("공종", "공종", 20),
+    ("착공일", "착공일", 12),
+    ("준공일", "준공일", 12),
+    ("필요 직종(추정)", "직종", 32),
+    ("하루 인원(추정)", "하루인원", 13),
+    ("업체 확인", None, 12),
+    ("확인된 직종", None, 24),
+    ("확인된 인원", None, 12),
+    ("확인된 기간", None, 20),
+    ("출처", None, 12),
+]
 
 _WRAP = Alignment(vertical="center", wrap_text=True)
 _LINK = Font(color="0563C1", underline="single")
@@ -147,7 +175,73 @@ def write_xlsx(path, chosen, pool, everything):
     low, high = config.CALL_MIN_WON / 1e8, config.CALL_MAX_WON / 1e8
     _fill_sheet(wb.create_sheet(f"{low:g}억~{high:g}억"), pool)
     _fill_sheet(wb.create_sheet("전체"), everything)
+    _draft_sheet(wb.create_sheet(DRAFT_TITLE), chosen)
+    _notes_sheet(wb.create_sheet("설명"))
     wb.save(path)
+
+
+def _header(ws, names, widths):
+    for col, (name, width) in enumerate(zip(names, widths), 1):
+        cell = _put(ws, 1, col, name)
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="1F4E78")
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws.column_dimensions[get_column_letter(col)].width = width
+
+
+def _draft_sheet(ws, chosen):
+    """직직직에 현장을 올리기 전에 채울 초안. 추정값과 업체가 확인해 준 값을 나눠 적는다."""
+    _header(ws, [name for name, _, _ in DRAFT_COLS], [w for _, _, w in DRAFT_COLS])
+    names = [name for name, _, _ in DRAFT_COLS]
+    state_col = names.index("업체 확인") + 1
+    for r, lead in enumerate(chosen, 2):
+        for col, (name, key, _) in enumerate(DRAFT_COLS, 1):
+            if name == "업체 확인":
+                _put(ws, r, col, DRAFT_STATES[0])
+            elif name == "출처":
+                if lead.get("출처"):
+                    link = _put(ws, r, col, "계약 보기")
+                    link.hyperlink = lead["출처"]
+                    link.font = _LINK
+            elif key == "현장위치":
+                _put(ws, r, col, lead.get("현장지역") or lead.get("지역") or "")
+            elif key in DATE_KEYS:
+                _put(ws, r, col, _to_date(lead.get(key, ""))).number_format = "yyyy-mm-dd"
+            elif key:
+                _put(ws, r, col, lead.get(key, ""))
+    if chosen:
+        letter = get_column_letter(state_col)
+        states = DataValidation(type="list", formula1='"' + ",".join(DRAFT_STATES) + '"')
+        ws.add_data_validation(states)
+        states.add(f"{letter}2:{letter}{len(chosen) + 1}")
+    ws.freeze_panes = "B2"
+
+
+def _notes_sheet(ws):
+    ws.column_dimensions["A"].width = 120
+    for r, line in enumerate(notes(), 1):
+        _put(ws, r, 1, line)
+
+
+def notes():
+    low, high = config.CALL_MIN_WON / 1e8, config.CALL_MAX_WON / 1e8
+    return [
+        "이 파일의 숫자가 어디서 왔는지",
+        "",
+        "출처: 공공데이터포털 조달청 나라장터 계약정보서비스(공사). 전화번호와 개인 이름은 받지 않는다.",
+        f"전화 목록: {low:g}억~{high:g}억 원 공사에서 규모와 최근성으로 고른 곳. 한 업체는 한 번만 나온다.",
+        "지역(추정): 수요기관·발주기관 이름에서 짐작한 시도. 실제 현장과 다를 수 있다.",
+        f"현장지역, 업종: 계약별 공사서비스정보에서 받은 값. 점수 높은 {config.SITE_INFO_MAX}건만 조회하며, 정보가 없는 계약은 비어 있다.",
+        "",
+        "필요 인력은 공공 API에 없어서 아래처럼 계산한 추정이다.",
+        f"연인원(추정) = 계약금액 ÷ 1.1 × 노무비율 {config.LABOR_RATE:.0%} ÷ 하루 평균 노임 {config.AVG_DAILY_WAGE:,}원",
+        f"하루 인원(추정) = 연인원 ÷ (착공일~준공일 달력일수 × 작업일 비율 {config.WORKDAY_RATIO:.2f})",
+        "필요 직종(추정) = 공종·업종·현장명에 나오는 말로 짐작한 직종.",
+        "장기계속공사는 총 계약금액과 총 준공일로 계산하므로 이번 차수의 실제 인원과 다를 수 있다.",
+        "",
+        f"'{DRAFT_TITLE}' 시트: 추정값은 통화 준비용이다. 직직직에는 업체가 확인해 준 직종·인원·기간만 올린다.",
+        "업체가 요청하지 않은 인원을 구인 글로 올리면 거짓 구인광고가 될 수 있다.",
+    ]
 
 
 def write(out_dir, stamp, chosen, pool, everything):

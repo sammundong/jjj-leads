@@ -3,6 +3,15 @@
 # API 주소
 G2B_BASE = "https://apis.data.go.kr/1230000/ao/CntrctInfoService"
 G2B_CNSTWK_SEARCH = "/getCntrctInfoListCnstwkPPSSrch"
+G2B_CNSTWK_SERVC = "/getCntrctInfoListCnstwkServcInfo"  # 계약 1건씩: 공사현장지역명, 업종명
+
+# 현장지역·업종을 조회할 리드 수 (5억~300억 범위에서 점수 높은 순). 1건에 호출 1번.
+SITE_INFO_MAX = 200
+
+# 인력 추정에 쓰는 가정값. 공식 수치가 바뀌면 여기만 고친다.
+LABOR_RATE = 0.27  # 공사금액 중 노무비 비율 (고용노동부 건설업 노무비율 고시의 일반 건설공사 값으로 알고 있는 수치, 원문 미확인)
+AVG_DAILY_WAGE = 279_988  # 건설업 전체 직종 하루 평균 노임(원). 2026년 상반기 시중노임단가로 알려진 값, 원문 미확인
+WORKDAY_RATIO = 22 / 30  # 달력일 중 실제 작업일 비율
 
 # 수집 범위
 COLLECT_DAYS = 7  # 최근 며칠 계약

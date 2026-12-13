@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import calllist, config, notion, select
+from . import calllist, config, labor, notion, select, site
 from .build import build_leads
 from .collect import api_key, collect_contracts
 
@@ -12,8 +12,9 @@ KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "output"
 CSV_COLS = [
-    "점수", "날짜", "규모", "원청", "현장명", "지역", "계약구분", "공종", "착공일",
-    "준공일", "수요기관", "발주기관", "계약방법", "출처", "untyCntrctNo",
+    "점수", "날짜", "규모", "원청", "현장명", "지역", "현장지역", "계약구분", "공종", "업종",
+    "착공일", "준공일", "공사일수", "연인원", "하루인원", "직종",
+    "수요기관", "발주기관", "계약방법", "출처", "untyCntrctNo",
 ]
 
 
@@ -44,8 +45,20 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
     n_unknown = n_raw - len(leads)
     leads = select.drop_excluded(leads, select.load_exclude())
     leads = select.dedup(leads)
-    everything = select.score(leads, today=today)
+    everything = select.score(labor.add_estimates(leads), today=today)
     to_call = calllist.candidates(everything, today)
+
+    # 현장지역·업종은 계약 1건씩 조회해야 해서 전화 후보 위쪽에만 채운다.
+    asked, filled = site.add_site_info(key, to_call)
+    by_number = {x["untyCntrctNo"]: x for x in everything}
+    for x in to_call[:config.SITE_INFO_MAX]:
+        if x.get("현장지역") or x.get("업종"):
+            x.update(labor.estimate(x))  # 업종을 알았으니 직종을 다시 짐작한다
+            same = by_number.get(x["untyCntrctNo"])
+            if same is not None:
+                same.update({k: x[k] for k in ("현장지역", "업종", "직종")})
+    print(f"현장지역·업종 조회 {asked}건 중 {filled}건 채움")
+
     leads = select.top_n(everything, top)
 
     _write(stamp, leads)
