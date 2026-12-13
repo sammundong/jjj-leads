@@ -1,7 +1,7 @@
 name: 리드 수집 (collect, dry-run)
 
 # 전국 공사계약을 수집·거르기 해 output/ 에 저장한다. 수동 실행만.
-# 노션은 건드리지 않는다. 전화번호·개인정보는 저장 전에 버린다.
+# 노션은 건드리지 않는다. 개인 이름·개인 전화번호는 저장 전에 버린다. 회사 대표번호만 corp_phones.csv에 둔다.
 on:
   workflow_dispatch:
     inputs:
@@ -42,6 +42,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add output
+          if [ -f corp_phones.csv ]; then git add corp_phones.csv; fi
           git diff --cached --quiet || git commit -m "리드 수집 결과 저장"
           git pull --rebase
           git push
