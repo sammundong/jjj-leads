@@ -5,6 +5,13 @@ G2B_BASE = "https://apis.data.go.kr/1230000/ao/CntrctInfoService"
 G2B_CNSTWK_SEARCH = "/getCntrctInfoListCnstwkPPSSrch"
 G2B_CNSTWK_SERVC = "/getCntrctInfoListCnstwkServcInfo"  # 계약 1건씩: 공사현장지역명, 업종명
 
+# 조달업체 기본정보(회사 대표번호·주소·홈페이지). 사용자가 data.go.kr에서
+# "조달청_나라장터 사용자정보 서비스"(15129466)를 활용신청해야 동작한다.
+# 오퍼레이션 이름과 조회구분 값은 실제 호출로 확인하지 못했다. 처음 성공하면 이 주석을 지운다.
+CORP_BASE = "https://apis.data.go.kr/1230000/ao/UsrInfoService02"
+CORP_BASIC_INFO = "/getPrcrmntCorpBasicInfo02"
+CORP_INQRY_DIV = "3"  # 사업자등록번호로 조회
+
 # 현장지역·업종을 조회할 리드 수 (5억~300억 범위에서 점수 높은 순). 1건에 호출 1번.
 SITE_INFO_MAX = 200
 

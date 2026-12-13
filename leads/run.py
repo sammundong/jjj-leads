@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import calllist, config, labor, notion, select, site
+from . import calllist, config, corp, labor, notion, select, site
 from .build import build_leads
 from .collect import api_key, collect_contracts
 
@@ -12,7 +12,7 @@ KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "output"
 CSV_COLS = [
-    "점수", "날짜", "규모", "원청", "현장명", "지역", "현장지역", "계약구분", "공종", "업종",
+    "점수", "날짜", "규모", "원청", "사업자번호", "현장명", "지역", "현장지역", "계약구분", "공종", "업종",
     "착공일", "준공일", "공사일수", "연인원", "하루인원", "직종",
     "수요기관", "발주기관", "계약방법", "출처", "untyCntrctNo",
 ]
@@ -77,6 +77,12 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
     else:
         # dry-run은 노션을 읽지 않으므로 지난 8주 발행분이 빠지지 않는다.
         chosen = notion.pick(to_call, [], today)
+    cached, fetched, api = corp.fill(key, chosen, ROOT / "corp_phones.csv", today)
+    with_phone = sum(1 for x in chosen if x.get("기업전화"))
+    print(
+        f"기업 전화번호: {len(chosen)}곳 중 {with_phone}곳 "
+        f"(저장분 {cached}, API 신규 {fetched}, 조달업체 API {api})"
+    )
     calllist.write(OUT, stamp, chosen, to_call, everything)
     print(
         f"엑셀: output/call_list_{stamp}.xlsx "

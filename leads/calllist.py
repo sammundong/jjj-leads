@@ -40,6 +40,8 @@ DATE_KEYS = {"착공일", "준공일", "날짜"}
 # 통화 기록 칸. 전화번호는 수집하지 않으므로 이 시트에는 넣지 않는다.
 CALL_COLS = ["통화 상태", "통화일"]
 CALL_STATES = ["전화 전", "통화함", "다시 걸기", "제외"]
+# 전화 목록 시트 끝에 붙는 회사 정보 (열 이름, 리드 키, 너비). 회사 대표번호만 들어간다.
+CORP_COLS = [("기업 전화번호", "기업전화", 16), ("회사 주소", "회사주소", 40), ("홈페이지", "홈페이지", 28)]
 
 # 직직직 등록 초안 시트: (열 이름, 리드 키 또는 None, 너비). None은 사람이 채우는 칸이다.
 DRAFT_TITLE = "직직직 공고 초안"
@@ -65,7 +67,7 @@ DRAFT_COLS = [
     ("추가사항", None, 30),
     ("담당자 이름", None, 14),
     ("담당자 전화번호", None, 16),
-    ("기업 전화번호", None, 16),
+    ("기업 전화번호", "기업전화", 16),  # corp_phones.csv에 있으면 채워진다
     ("업체 확인", None, 12),
     ("참고: 현장 하루 인원(추정)", "하루인원", 14),
     ("참고: 착공일", "착공일", 12),
@@ -177,7 +179,13 @@ def write_xlsx(path, chosen, pool, everything):
     wb = Workbook()
     ws = wb.active
     ws.title = "전화 목록"
-    _fill_sheet(ws, chosen, CALL_COLS)
+    _fill_sheet(ws, chosen, CALL_COLS + [name for name, _, _ in CORP_COLS])
+    first_corp = len(COLS) + len(CALL_COLS) + 1
+    for i, (_, key, width) in enumerate(CORP_COLS):
+        ws.column_dimensions[get_column_letter(first_corp + i)].width = width
+        for r, lead in enumerate(chosen, 2):
+            if lead.get(key):
+                _put(ws, r, first_corp + i, lead[key])
     if chosen:
         last = len(chosen) + 1
         state_col = len(COLS) + 1
@@ -231,7 +239,8 @@ def _draft_sheet(ws, chosen):
             elif key in DATE_KEYS:
                 _put(ws, r, col, _to_date(lead.get(key, ""))).number_format = "yyyy-mm-dd"
             elif key:
-                _put(ws, r, col, lead.get(key, ""))
+                if lead.get(key, "") != "":
+                    _put(ws, r, col, lead[key])
             elif name in DRAFT_DATE_COLS:
                 ws.cell(row=r, column=col).number_format = "yyyy-mm-dd"
     if rows:
@@ -261,7 +270,8 @@ def notes():
     return [
         "이 파일의 숫자가 어디서 왔는지",
         "",
-        "출처: 공공데이터포털 조달청 나라장터 계약정보서비스(공사). 전화번호와 개인 이름은 받지 않는다.",
+        "출처: 공공데이터포털 조달청 나라장터 계약정보서비스(공사). 개인 이름과 개인 전화번호는 받지 않는다.",
+        "기업 전화번호, 회사 주소, 홈페이지: 회사 대표 정보다. 조달업체 기본정보 API나 회사 공식 홈페이지에서 확인한 값이며, 없으면 비어 있다.",
         f"전화 목록: {low:g}억~{high:g}억 원 공사에서 규모와 최근성으로 고른 곳. 한 업체는 한 번만 나온다.",
         "지역(추정): 수요기관·발주기관 이름에서 짐작한 시도. 실제 현장과 다를 수 있다.",
         f"현장지역, 업종: 계약별 공사서비스정보에서 받은 값. 점수 높은 {config.SITE_INFO_MAX}건만 조회하며, 정보가 없는 계약은 비어 있다.",

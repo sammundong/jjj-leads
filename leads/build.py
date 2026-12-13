@@ -56,6 +56,22 @@ def parse_prime_corp(corp_list):
     return best
 
 
+def parse_prime_bizno(corp_list):
+    """주계약업체(없으면 첫 업체)의 사업자등록번호 10자리. 없으면 빈 문자열.
+
+    corpList 항목의 마지막 칸이 사업자등록번호다.
+    """
+    best = ""
+    for fields in _entries(corp_list):
+        number = fields[-1] if fields else ""
+        if not re.fullmatch(r"\d{10}", number):
+            continue
+        if len(fields) > 1 and fields[1] == "주계약업체":
+            return number
+        best = best or number
+    return best
+
+
 def parse_demand_instt(dminstt_list):
     """dminsttList에서 첫 수요기관 이름을 뽑는다.
 
@@ -92,6 +108,7 @@ def to_lead(item):
         "날짜": (item.get("cntrctCnclsDate") or item.get("cntrctDate") or "")[:10],
         "규모": _amount(item.get("totCntrctAmt")),
         "원청": parse_prime_corp(item.get("corpList", "")),
+        "사업자번호": parse_prime_bizno(item.get("corpList", "")),
         "발주기관": buyer,
         "수요기관": demand,
         "지역": guess_region(demand, buyer),
