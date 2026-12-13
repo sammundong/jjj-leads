@@ -2,9 +2,11 @@
 
 남기는 기준(사용자가 2026-12-13에 정함):
   1. 부울경(부산·울산·경남) 현장
-  2. 아직 준공하지 않은 공사(공사 중이거나 곧 착공)
+  2. 아직 준공하지 않은 공사(공사 중이거나 곧 착공). 준공이 2주 안 남은 현장은 뺀다.
   3. 일용 인력이 드는 공사(감리·용역·구매·납품·임차 계약은 뺀다)
+같은 회사의 같은 현장이 차수별로 여러 계약이면 한 줄만 남긴다.
 """
+import re
 from datetime import date
 
 from . import config
@@ -27,11 +29,18 @@ def region_of(lead):
 
 
 def is_open(lead, today):
-    """준공일이 지나지 않았으면 참. 준공일을 모르면 남긴다."""
+    """준공까지 MIN_DAYS_LEFT일 넘게 남았으면 참. 준공일을 모르면 남긴다."""
     try:
-        return date.fromisoformat(lead.get("준공일") or "") >= today
+        end = date.fromisoformat(lead.get("준공일") or "")
     except ValueError:
         return True
+    return (end - today).days >= config.MIN_DAYS_LEFT
+
+
+def site_key(lead):
+    """같은 현장의 차수 계약을 한 줄로 묶는 열쇠: 회사 + 괄호를 뺀 현장명."""
+    name = re.sub(r"\([^)]*\)|\[[^\]]*\]", "", lead.get("현장명") or "")
+    return lead.get("원청") or "", re.sub(r"\s+", "", name)
 
 
 def needs_labor(lead):
@@ -51,8 +60,14 @@ def lookup_order(leads, today):
 
 
 def keep(leads, today):
-    """공고를 올릴 수 있는 현장만. 순서는 그대로 둔다."""
-    return [
-        x for x in leads
-        if region_of(x) == IN and is_open(x, today) and needs_labor(x)
-    ]
+    """공고를 올릴 수 있는 현장만. 순서는 그대로 두고, 같은 현장은 앞의 한 줄만 남긴다."""
+    seen, out = set(), []
+    for x in leads:
+        if not (region_of(x) == IN and is_open(x, today) and needs_labor(x)):
+            continue
+        key = site_key(x)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(x)
+    return out
