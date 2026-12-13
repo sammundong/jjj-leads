@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import calllist, config, corp, labor, notion, select, site
+from . import calllist, config, corp, labor, notion, postable, select, site
 from .build import build_leads
 from .collect import api_key, collect_contracts
 
@@ -46,18 +46,21 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
     leads = select.drop_excluded(leads, select.load_exclude())
     leads = select.dedup(leads)
     everything = select.score(labor.add_estimates(leads), today=today)
-    to_call = calllist.candidates(everything, today)
+    in_range = calllist.candidates(everything, today)
 
-    # 현장지역·업종은 계약 1건씩 조회해야 해서 전화 후보 위쪽에만 채운다.
-    asked, filled = site.add_site_info(key, to_call)
+    # 현장지역·업종은 계약 1건씩 조회해야 해서 부울경으로 보이는 것부터, 그다음 지역을 모르는 것만 묻는다.
+    asked_leads = postable.lookup_order(in_range, today)[:config.SITE_INFO_MAX]
+    asked, filled = site.add_site_info(key, asked_leads)
     by_number = {x["untyCntrctNo"]: x for x in everything}
-    for x in to_call[:config.SITE_INFO_MAX]:
+    for x in asked_leads:
         if x.get("현장지역") or x.get("업종"):
             x.update(labor.estimate(x))  # 업종을 알았으니 직종을 다시 짐작한다
             same = by_number.get(x["untyCntrctNo"])
             if same is not None:
                 same.update({k: x[k] for k in ("현장지역", "업종", "직종")})
     print(f"현장지역·업종 조회 {asked}건 중 {filled}건 채움")
+    to_call = postable.keep(in_range, today)
+    print(f"공고를 올릴 수 있는 현장: 금액 범위 {len(in_range)}건 중 {len(to_call)}건 (부울경, 준공 전)")
 
     leads = select.top_n(everything, top)
 
@@ -72,20 +75,19 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
         head = leads[0]
         print(f"최고점 예시: {head['점수']} | {head['원청']} | {head['현장명'][:30]} | {head['규모']:,}원")
     if client:
-        chosen = notion.publish(client, to_call, today)
-        print(f"노션: {len(chosen)}곳 추가")
-    else:
-        # dry-run은 노션을 읽지 않으므로 지난 8주 발행분이 빠지지 않는다.
-        chosen = notion.pick(to_call, [], today)
+        published = notion.publish(client, to_call, today)
+        print(f"노션: {len(published)}곳 추가")
+    # 엑셀에는 공고를 올릴 수 있는 현장을 모두 넣는다(같은 회사의 다른 현장도 한 줄씩).
+    chosen = to_call[:config.SHEET_MAX]
     cached, fetched, api = corp.fill(key, chosen, ROOT / "corp_phones.csv", today)
     with_phone = sum(1 for x in chosen if x.get("기업전화"))
     print(
         f"기업 전화번호: {len(chosen)}곳 중 {with_phone}곳 "
         f"(저장분 {cached}, API 신규 {fetched}, 조달업체 API {api})"
     )
-    calllist.write(OUT, stamp, chosen, to_call, everything)
+    calllist.write(OUT, stamp, chosen, everything)
     print(
         f"엑셀: output/call_list_{stamp}.xlsx "
-        f"(전화 목록 {len(chosen)}곳, 금액 범위 {len(to_call)}건, 전체 {len(everything)}건)"
+        f"(현장 목록 {len(chosen)}곳, 전체 {len(everything)}건)"
     )
     return 0
