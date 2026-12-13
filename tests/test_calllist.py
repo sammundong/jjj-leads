@@ -39,7 +39,13 @@ def test_write_creates_readable_excel(tmp_path):
     assert (tmp_path / "call_list_2026-12-14.md").exists()
 
     wb = load_workbook(tmp_path / "call_list_2026-12-14.xlsx")
-    call, ranged, full = wb.worksheets
+    call, ranged, full, draft, notes = wb.worksheets
+    assert draft.title == calllist.DRAFT_TITLE and draft.max_row == 2
+    draft_row = dict(zip([c.value for c in draft[1]], draft[2]))
+    assert draft_row["현장 위치"].value == "부산"
+    assert draft_row["업체 확인"].value == "미확인"
+    assert draft_row["확인된 인원"].value is None
+    assert "추정" in notes["A8"].value
     headers = [c.value for c in call[1]]
     assert headers == calllist.COLS + calllist.CALL_COLS
     assert (call.max_row, ranged.max_row, full.max_row) == (2, 3, 4)
