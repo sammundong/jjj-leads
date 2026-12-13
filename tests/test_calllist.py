@@ -45,10 +45,17 @@ def test_write_creates_readable_excel(tmp_path):
     draft_headers = [c.value for c in draft[1]]
     first, second = (dict(zip(draft_headers, draft[r])) for r in (2, 3))
     assert (first["직종"].value, second["직종"].value) == ("형틀목공", "철근공")
-    assert first["현장 위치"].value == "부산"
+    assert first["근무 위치"].value == "부산"
     assert first["업체 확인"].value == "미확인"
-    # 담당자·인원·날짜는 사람이 채우는 칸이라 비어 있어야 한다.
-    for blank in ("담당자(통화에서 확인)", "담당자 연락 방법", "모집 인원", "근무 시작일", "일당(원)"):
+    # 직직직 공고 양식의 칸이 모두 있어야 한다.
+    form = [
+        "근무일 시작", "근무일 종료", "근무 시간", "모집 인원", "직종", "일급(원)", "지급일",
+        "근무 위치", "픽업서비스", "식사", "주차", "준비물", "추가사항",
+        "담당자 이름", "담당자 전화번호", "기업 전화번호",
+    ]
+    assert set(form) <= set(draft_headers)
+    # 프로그램이 채우는 직종·근무 위치 말고는 사람이 채우는 칸이라 비어 있어야 한다.
+    for blank in set(form) - {"직종", "근무 위치"}:
         assert first[blank].value is None
     assert "추정" in notes["A8"].value
     headers = [c.value for c in call[1]]
