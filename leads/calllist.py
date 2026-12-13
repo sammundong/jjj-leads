@@ -37,26 +37,33 @@ MD_KEYS = [
     "착공일", "준공일", "하루인원", "직종",
 ]
 DATE_KEYS = {"착공일", "준공일", "날짜"}
-# 통화 기록 칸. 전화번호·담당자 칸은 만들지 않는다.
+# 통화 기록 칸. 전화번호는 수집하지 않으므로 이 시트에는 넣지 않는다.
 CALL_COLS = ["통화 상태", "통화일"]
 CALL_STATES = ["전화 전", "통화함", "다시 걸기", "제외"]
 
 # 직직직 등록 초안 시트: (열 이름, 리드 키 또는 None, 너비). None은 사람이 채우는 칸이다.
-DRAFT_TITLE = "직직직 등록 초안"
+DRAFT_TITLE = "직직직 공고 초안"
 DRAFT_STATES = ["미확인", "확인됨", "등록함", "등록 안 함"]
+# 한 줄이 공고 하나다: 현장 × 직종 × 근무 기간. 날짜마다 인원이 다르면 줄을 복사해 날짜를 나눈다.
+# 직직직 공고 양식을 받지 못해 일반적인 항목으로 잡았다. 양식이 정해지면 이 목록만 고친다.
+# 담당자 칸은 통화에서 들은 것을 사람이 적는 칸이다. 이 프로그램은 절대 채우지 않는다.
 DRAFT_COLS = [
-    ("현장명", "현장명", 55),
+    ("현장명", "현장명", 50),
     ("현장 위치", "현장위치", 18),
-    ("원청", "원청", 30),
-    ("공종", "공종", 20),
-    ("착공일", "착공일", 12),
-    ("준공일", "준공일", 12),
-    ("필요 직종(추정)", "직종", 32),
-    ("하루 인원(추정)", "하루인원", 13),
+    ("회사(원청)", "원청", 28),
+    ("직종", "직종하나", 14),
+    ("근무 시작일", None, 13),
+    ("근무 종료일", None, 13),
+    ("모집 인원", None, 10),
+    ("근무 시간", None, 14),
+    ("일당(원)", None, 12),
+    ("담당자(통화에서 확인)", None, 20),
+    ("담당자 연락 방법", None, 20),
     ("업체 확인", None, 12),
-    ("확인된 직종", None, 24),
-    ("확인된 인원", None, 12),
-    ("확인된 기간", None, 20),
+    ("메모", None, 30),
+    ("참고: 현장 하루 인원(추정)", "하루인원", 14),
+    ("참고: 착공일", "착공일", 12),
+    ("참고: 준공일", "준공일", 12),
     ("출처", None, 12),
 ]
 
@@ -194,7 +201,12 @@ def _draft_sheet(ws, chosen):
     _header(ws, [name for name, _, _ in DRAFT_COLS], [w for _, _, w in DRAFT_COLS])
     names = [name for name, _, _ in DRAFT_COLS]
     state_col = names.index("업체 확인") + 1
-    for r, lead in enumerate(chosen, 2):
+    rows = [
+        (lead, trade.strip())
+        for lead in chosen
+        for trade in (lead.get("직종") or "보통인부").split(",")
+    ]
+    for r, (lead, trade) in enumerate(rows, 2):
         for col, (name, key, _) in enumerate(DRAFT_COLS, 1):
             if name == "업체 확인":
                 _put(ws, r, col, DRAFT_STATES[0])
@@ -205,16 +217,22 @@ def _draft_sheet(ws, chosen):
                     link.font = _LINK
             elif key == "현장위치":
                 _put(ws, r, col, lead.get("현장지역") or lead.get("지역") or "")
+            elif key == "직종하나":
+                _put(ws, r, col, trade)
             elif key in DATE_KEYS:
                 _put(ws, r, col, _to_date(lead.get(key, ""))).number_format = "yyyy-mm-dd"
             elif key:
                 _put(ws, r, col, lead.get(key, ""))
-    if chosen:
+            elif "일" in name and name.startswith("근무"):
+                ws.cell(row=r, column=col).number_format = "yyyy-mm-dd"
+    if rows:
         letter = get_column_letter(state_col)
         states = DataValidation(type="list", formula1='"' + ",".join(DRAFT_STATES) + '"')
         ws.add_data_validation(states)
-        states.add(f"{letter}2:{letter}{len(chosen) + 1}")
-    ws.freeze_panes = "B2"
+        # 줄을 복사해 늘려도 드롭다운이 따라오게 넉넉히 잡는다.
+        states.add(f"{letter}2:{letter}{len(rows) + 500}")
+    ws.freeze_panes = "E2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(DRAFT_COLS))}{len(rows) + 1}"
 
 
 def _notes_sheet(ws):
@@ -239,8 +257,12 @@ def notes():
         "필요 직종(추정) = 공종·업종·현장명에 나오는 말로 짐작한 직종.",
         "장기계속공사는 총 계약금액과 총 준공일로 계산하므로 이번 차수의 실제 인원과 다를 수 있다.",
         "",
-        f"'{DRAFT_TITLE}' 시트: 추정값은 통화 준비용이다. 직직직에는 업체가 확인해 준 직종·인원·기간만 올린다.",
-        "업체가 요청하지 않은 인원을 구인 글로 올리면 거짓 구인광고가 될 수 있다.",
+        f"'{DRAFT_TITLE}' 시트 쓰는 법",
+        "한 줄이 공고 하나다(현장 × 직종 × 근무 기간). 직종은 추정으로 미리 넣었고, 나머지는 통화에서 듣고 채운다.",
+        "날짜마다 필요한 인원이 다르면 줄을 복사해 근무 시작일·종료일을 나눠 적는다. 필요 없는 직종 줄은 지운다.",
+        "날짜별 인원은 공공 데이터에 없다. 회사의 현장 담당자에게 물어야만 알 수 있다.",
+        "담당자 칸은 통화에서 본인이 알려 준 것만 적는다. 이 칸을 채운 파일은 GitHub에 올리지 않는다.",
+        "'업체 확인'이 '확인됨'인 줄만 직직직에 올린다. 업체가 요청하지 않은 인원을 구인 글로 올리면 거짓 구인광고가 될 수 있다.",
     ]
 
 
