@@ -45,27 +45,36 @@ CALL_STATES = ["전화 전", "통화함", "다시 걸기", "제외"]
 DRAFT_TITLE = "직직직 공고 초안"
 DRAFT_STATES = ["미확인", "확인됨", "등록함", "등록 안 함"]
 # 한 줄이 공고 하나다: 현장 × 직종 × 근무 기간. 날짜마다 인원이 다르면 줄을 복사해 날짜를 나눈다.
-# 직직직 공고 양식을 받지 못해 일반적인 항목으로 잡았다. 양식이 정해지면 이 목록만 고친다.
-# 담당자 칸은 통화에서 들은 것을 사람이 적는 칸이다. 이 프로그램은 절대 채우지 않는다.
+# 칸은 사용자가 알려 준 직직직 공고 양식(2026-12-13)을 따른다. 양식이 바뀌면 이 목록만 고친다.
+# 담당자·전화번호 칸은 통화에서 들은 것을 사람이 적는 칸이다. 이 프로그램은 절대 채우지 않는다.
 DRAFT_COLS = [
     ("현장명", "현장명", 50),
-    ("현장 위치", "현장위치", 18),
     ("회사(원청)", "원청", 28),
+    ("근무 위치", "현장위치", 18),
     ("직종", "직종하나", 14),
-    ("근무 시작일", None, 13),
-    ("근무 종료일", None, 13),
-    ("모집 인원", None, 10),
+    ("근무일 시작", None, 13),
+    ("근무일 종료", None, 13),
     ("근무 시간", None, 14),
-    ("일당(원)", None, 12),
-    ("담당자(통화에서 확인)", None, 20),
-    ("담당자 연락 방법", None, 20),
+    ("모집 인원", None, 10),
+    ("일급(원)", None, 12),
+    ("지급일", None, 13),
+    ("픽업서비스", None, 11),
+    ("식사", None, 9),
+    ("주차", None, 9),
+    ("준비물", None, 22),
+    ("추가사항", None, 30),
+    ("담당자 이름", None, 14),
+    ("담당자 전화번호", None, 16),
+    ("기업 전화번호", None, 16),
     ("업체 확인", None, 12),
-    ("메모", None, 30),
     ("참고: 현장 하루 인원(추정)", "하루인원", 14),
     ("참고: 착공일", "착공일", 12),
     ("참고: 준공일", "준공일", 12),
     ("출처", None, 12),
 ]
+DRAFT_DATE_COLS = {"근무일 시작", "근무일 종료", "지급일"}
+DRAFT_YESNO_COLS = ["픽업서비스", "식사", "주차"]
+DRAFT_YESNO = ["제공", "미제공"]
 
 _WRAP = Alignment(vertical="center", wrap_text=True)
 _LINK = Font(color="0563C1", underline="single")
@@ -223,14 +232,20 @@ def _draft_sheet(ws, chosen):
                 _put(ws, r, col, _to_date(lead.get(key, ""))).number_format = "yyyy-mm-dd"
             elif key:
                 _put(ws, r, col, lead.get(key, ""))
-            elif "일" in name and name.startswith("근무"):
+            elif name in DRAFT_DATE_COLS:
                 ws.cell(row=r, column=col).number_format = "yyyy-mm-dd"
     if rows:
+        # 줄을 복사해 늘려도 드롭다운이 따라오게 넉넉히 잡는다.
+        last = len(rows) + 500
         letter = get_column_letter(state_col)
         states = DataValidation(type="list", formula1='"' + ",".join(DRAFT_STATES) + '"')
         ws.add_data_validation(states)
-        # 줄을 복사해 늘려도 드롭다운이 따라오게 넉넉히 잡는다.
-        states.add(f"{letter}2:{letter}{len(rows) + 500}")
+        states.add(f"{letter}2:{letter}{last}")
+        yesno = DataValidation(type="list", formula1='"' + ",".join(DRAFT_YESNO) + '"')
+        ws.add_data_validation(yesno)
+        for name in DRAFT_YESNO_COLS:
+            letter = get_column_letter(names.index(name) + 1)
+            yesno.add(f"{letter}2:{letter}{last}")
     ws.freeze_panes = "E2"
     ws.auto_filter.ref = f"A1:{get_column_letter(len(DRAFT_COLS))}{len(rows) + 1}"
 
@@ -259,9 +274,10 @@ def notes():
         "",
         f"'{DRAFT_TITLE}' 시트 쓰는 법",
         "한 줄이 공고 하나다(현장 × 직종 × 근무 기간). 직종은 추정으로 미리 넣었고, 나머지는 통화에서 듣고 채운다.",
-        "날짜마다 필요한 인원이 다르면 줄을 복사해 근무 시작일·종료일을 나눠 적는다. 필요 없는 직종 줄은 지운다.",
+        "날짜마다 필요한 인원이 다르면 줄을 복사해 근무일 시작·종료를 나눠 적는다. 필요 없는 직종 줄은 지운다.",
         "날짜별 인원은 공공 데이터에 없다. 회사의 현장 담당자에게 물어야만 알 수 있다.",
-        "담당자 칸은 통화에서 본인이 알려 준 것만 적는다. 이 칸을 채운 파일은 GitHub에 올리지 않는다.",
+        "근무 위치는 지역까지만 미리 들어 있다. 실제 집합 장소는 통화에서 확인해 고쳐 적는다.",
+        "담당자 이름·전화번호, 기업 전화번호는 직접 찾거나 통화에서 들은 것만 적는다. 이 칸을 채운 파일은 GitHub에 올리지 않는다.",
         "'업체 확인'이 '확인됨'인 줄만 직직직에 올린다. 업체가 요청하지 않은 인원을 구인 글로 올리면 거짓 구인광고가 될 수 있다.",
     ]
 
