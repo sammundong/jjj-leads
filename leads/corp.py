@@ -55,9 +55,20 @@ def find(rows, lead):
             if row["사업자번호"] == number:
                 return row
     for row in rows:
-        if row["회사"] and row["회사"] == lead.get("원청") and not row["사업자번호"]:
+        if row["회사"] and row["회사"] == lead.get("원청") and not (row["사업자번호"] and number):
             return row
     return None
+
+
+def _digits(value):
+    return re.sub(r"\D", "", str(value or ""))
+
+
+def same_name(a, b):
+    """'(주)가나건설'과 '가나건설 주식회사'를 같은 이름으로 본다."""
+    def norm(text):
+        return re.sub(r"주식회사|유한회사|\(주\)|\(유\)|㈜|\s", "", str(text or ""))
+    return bool(norm(a)) and norm(a) == norm(b)
 
 
 def to_row(lead, item, today):
@@ -66,7 +77,7 @@ def to_row(lead, item, today):
         str(item.get(k) or "").strip() for k in ("adrs", "dtlAdrs") if item.get(k)
     )
     return {
-        "사업자번호": lead["사업자번호"],
+        "사업자번호": lead.get("사업자번호") or _digits(item.get("bizno")),
         "회사": lead.get("원청", ""),
         "기업전화": clean_phone(item.get("telNo")),
         "회사주소": address,
@@ -89,13 +100,30 @@ def fetch(key, lead, session, today):
         }
         _, items = _items(_get_json(session, url, params, key, retries=2))
         # 다른 회사가 섞여 오지 않게 사업자번호가 같은 항목만 받는다.
-        items = [
-            it for it in items
-            if re.sub(r"\D", "", str(it.get("bizno", ""))) == lead["사업자번호"]
-        ]
+        items = [it for it in items if _digits(it.get("bizno")) == lead["사업자번호"]]
         if items:
             _working_div[:] = [div]
             return to_row(lead, items[0], today)
+    return None
+
+
+def fetch_by_name(key, lead, session, today):
+    """사업자번호를 모를 때 회사 이름으로 찾는다. 이름이 같은 회사가 딱 하나일 때만 받는다."""
+    name = lead.get("원청", "")
+    if not name:
+        return None
+    url = config.CORP_BASE + config.CORP_BASIC_INFO
+    for div in config.CORP_INQRY_DIVS:
+        params = {
+            "serviceKey": key, "inqryDiv": div, "corpNm": name,
+            "type": "json", "numOfRows": 20, "pageNo": 1,
+        }
+        _, items = _items(_get_json(session, url, params, key, retries=2))
+        matches = [it for it in items if same_name(it.get("corpNm"), name)]
+        if len({_digits(it.get("bizno")) for it in matches}) == 1:
+            return to_row(lead, matches[0], today)
+        if items:
+            return None  # 조회는 됐지만 어느 회사인지 가릴 수 없다
     return None
 
 
@@ -110,9 +138,10 @@ def fill(key, leads, path, today=None):
         row = find(rows, lead)
         if row:
             cached += 1
-        elif lead.get("사업자번호") and api != "실패":
+        elif api != "실패":
             try:
-                row = fetch(key, lead, session, today)
+                lookup = fetch if lead.get("사업자번호") else fetch_by_name
+                row = lookup(key, lead, session, today)
                 api = "정상"
             except (RuntimeError, requests.RequestException):
                 # 활용신청이 안 됐거나 한도를 넘었다. 남은 회사는 저장분만 쓴다.
