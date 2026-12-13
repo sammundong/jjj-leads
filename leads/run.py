@@ -1,10 +1,10 @@
-"""1단계 수집·거르기 파이프라인. dry-run은 노션을 건드리지 않고 파일만 쓴다."""
+"""수집·거르기 파이프라인. dry-run은 노션을 건드리지 않고 파일만 쓴다."""
 import csv
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import config, select
+from . import config, notion, select
 from .build import build_leads
 from .collect import api_key, collect_contracts
 
@@ -27,26 +27,34 @@ def _write(stamp, leads):
 
 
 def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
-    stamp = datetime.now(KST).strftime("%Y-%m-%d")
+    today = datetime.now(KST).date()
+    stamp = today.isoformat()
     key = api_key()
+    # 수집에 몇 분 걸리므로 노션 설정이 없으면 시작 전에 멈춘다.
+    client = None if dry_run else notion.from_env()
 
     items, total = collect_contracts(key, days=days)
     leads = build_leads(items)
     n_raw = len(leads)
 
+    leads = [x for x in leads if x["원청"]]
+    n_unknown = n_raw - len(leads)
     leads = select.drop_excluded(leads, select.load_exclude())
     leads = select.dedup(leads)
-    # 노션 연동 전이라 '지난 8주 발행' 목록은 아직 없다(2단계에서 연결).
-    leads = select.score(leads)
+    leads = select.score(leads, today=today)
     leads = select.top_n(leads, top)
 
     _write(stamp, leads)
 
-    print(f"[{stamp}] 전국 공사계약 total={total}, 수집={n_raw}, 최종={len(leads)}")
+    print(
+        f"[{stamp}] 전국 공사계약 total={total}, 수집={n_raw}, "
+        f"업체명 없음={n_unknown}, 최종={len(leads)}"
+    )
     print(f"파일: output/leads_{stamp}.json, output/leads_{stamp}.csv")
     if leads:
         head = leads[0]
         print(f"최고점 예시: {head['점수']} | {head['원청']} | {head['현장명'][:30]} | {head['규모']:,}원")
-    if not dry_run:
-        print("※ 노션 출력(2단계)은 아직 붙지 않았습니다. 지금은 파일만 생성합니다.")
+    if client:
+        added = notion.publish(client, leads, today)
+        print(f"노션: {added}곳 추가")
     return 0

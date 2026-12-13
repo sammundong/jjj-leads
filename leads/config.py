@@ -5,16 +5,20 @@ G2B_BASE = "https://apis.data.go.kr/1230000/ao/CntrctInfoService"
 G2B_CNSTWK_SEARCH = "/getCntrctInfoListCnstwkPPSSrch"
 
 # 수집 범위
-COLLECT_DAYS = 7          # 최근 며칠 계약
-NUM_ROWS = 100            # 한 페이지 결과 수 (API 상한 내)
-MAX_PAGES = 200           # 안전장치: 최대 페이지 수 (NUM_ROWS*MAX_PAGES 건까지)
+COLLECT_DAYS = 7  # 최근 며칠 계약
+NUM_ROWS = 100  # 한 페이지 결과 수 (API 상한 내)
+MAX_PAGES = 200  # 안전장치: 최대 페이지 수 (NUM_ROWS*MAX_PAGES 건까지)
 
 # 점수 가중치
-W_SIZE = 0.6              # 규모(계약금액)
-W_RECENCY = 0.4           # 최근성
+W_SIZE = 0.6  # 규모(계약금액)
+W_RECENCY = 0.4  # 최근성
 
-# 상위 몇 개를 남길지. 0이면 전부 남긴다(최대한 많이).
+# 상위 몇 개를 파일에 남길지. 0이면 전부 남긴다(최대한 많이).
 TOP_N = 0
+
+# 노션에 한 번에 올릴 업체 수 (매주 전화할 곳)
+NOTION_TOP = 20
+NOTION_DB_TITLE = "영업 리드"
 
 # 지난 몇 일 내 발행한 현장은 중복으로 본다
 LEDGER_WINDOW_DAYS = 56
