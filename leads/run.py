@@ -11,6 +11,10 @@ from .collect import api_key, collect_contracts
 KST = timezone(timedelta(hours=9))
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "output"
+CSV_COLS = [
+    "점수", "날짜", "규모", "원청", "현장명", "지역", "계약구분", "공종", "착공일",
+    "준공일", "수요기관", "발주기관", "계약방법", "출처", "untyCntrctNo",
+]
 
 
 def _write(stamp, leads):
@@ -18,12 +22,11 @@ def _write(stamp, leads):
     (OUT / f"leads_{stamp}.json").write_text(
         json.dumps(leads, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    cols = ["점수", "날짜", "규모", "원청", "현장명", "발주기관", "출처", "untyCntrctNo"]
     with (OUT / f"leads_{stamp}.csv").open("w", encoding="utf-8-sig", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=cols)
+        w = csv.DictWriter(f, fieldnames=CSV_COLS)
         w.writeheader()
         for x in leads:
-            w.writerow({c: x.get(c, "") for c in cols})
+            w.writerow({c: x.get(c, "") for c in CSV_COLS})
 
 
 def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
@@ -41,15 +44,15 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
     n_unknown = n_raw - len(leads)
     leads = select.drop_excluded(leads, select.load_exclude())
     leads = select.dedup(leads)
-    leads = select.score(leads, today=today)
-    to_call = calllist.candidates(leads, today)
-    leads = select.top_n(leads, top)
+    everything = select.score(leads, today=today)
+    to_call = calllist.candidates(everything, today)
+    leads = select.top_n(everything, top)
 
     _write(stamp, leads)
 
     print(
         f"[{stamp}] 전국 공사계약 total={total}, 수집={n_raw}, "
-        f"업체명 없음={n_unknown}, 최종={len(leads)}"
+        f"업체명 없음={n_unknown}, 거른 뒤={len(everything)}, csv·json 저장={len(leads)}"
     )
     print(f"파일: output/leads_{stamp}.json, output/leads_{stamp}.csv")
     if leads:
@@ -61,6 +64,9 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
     else:
         # dry-run은 노션을 읽지 않으므로 지난 8주 발행분이 빠지지 않는다.
         chosen = notion.pick(to_call, [], today)
-    calllist.write(OUT, stamp, chosen, to_call)
-    print(f"전화 목록: 금액 범위 안 {len(to_call)}건 중 {len(chosen)}곳, output/call_list_{stamp}.xlsx")
+    calllist.write(OUT, stamp, chosen, to_call, everything)
+    print(
+        f"엑셀: output/call_list_{stamp}.xlsx "
+        f"(전화 목록 {len(chosen)}곳, 금액 범위 {len(to_call)}건, 전체 {len(everything)}건)"
+    )
     return 0
