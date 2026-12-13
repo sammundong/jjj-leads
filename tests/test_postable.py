@@ -34,6 +34,20 @@ def test_keep_drops_finished_other_region_and_no_labor():
     assert [x["현장명"] for x in postable.keep(leads, TODAY)] == ["가", "마"]
 
 
+def test_keep_drops_sites_about_to_finish_and_repeated_phases():
+    leads = [
+        _lead(현장명="곧 끝남", 준공일="2026-12-20"),
+        _lead(원청="가", 현장명="하천 정비사업(총괄,1차분)"),
+        _lead(원청="가", 현장명="하천 정비사업 (3차분)"),
+        _lead(원청="나", 현장명="하천 정비사업(기계)"),
+        _lead(지역="광주", 현장명="2026년 익산청 국도ITS 구축공사"),
+    ]
+    out = postable.keep(leads, TODAY)
+    assert [(x.get("원청"), x["현장명"]) for x in out] == [
+        ("가", "하천 정비사업(총괄,1차분)"), ("나", "하천 정비사업(기계)"),
+    ]
+
+
 def test_lookup_order_asks_region_first_then_unknown():
     leads = [
         _lead(현장명="모름", 지역=""),
