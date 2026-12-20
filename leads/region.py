@@ -39,11 +39,17 @@ _NOT_PLACE = re.compile(
 )
 
 
+# 낱말의 첫머리에 나온 지명만 센다. "당포항"의 "포항"처럼 다른 낱말 속에 든 것은 지명이 아니다.
+_PLACE = re.compile(
+    r"(?<![가-힣])(" + "|".join(sorted(_PLACES, key=len, reverse=True)) + ")"
+)
+
+
 def guess(site_name):
     """현장명에 가장 먼저 나오는 지명의 시도. 없으면 빈 문자열."""
     text = _NOT_PLACE.sub(" ", str(site_name or ""))
-    hits = [(text.find(word), sido) for word, sido in _PLACES.items() if word in text]
-    return min(hits)[1] if hits else ""
+    found = _PLACE.search(text)
+    return _PLACES[found.group(1)] if found else ""
 
 
 def of(lead):
