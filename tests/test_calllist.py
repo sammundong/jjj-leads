@@ -38,6 +38,14 @@ def test_markdown_escapes_pipe_and_newline():
     assert "[계약 보기](<https://example.com/a?b=1>)" in row
 
 
+def test_trades_use_jjj_names():
+    assert calllist.jjj_trades("형틀목공, 철근공, 내선전공, 방수공, 할석공, 없는직종") == [
+        "형틀목공(거푸집)", "철근공", "전기공", "지붕&방수공", "해체공",
+    ]
+    assert calllist.jjj_trades("") == [] and calllist.jjj_trades(None) == []
+    assert len(calllist.JJJ_TRADES) == len(set(calllist.JJJ_TRADES))
+
+
 def test_write_puts_everything_on_one_sheet(tmp_path):
     big = _lead("큰건설", config.CALL_MAX_WON * 2)
     chosen = [_lead("가나건설", 1_250_000_000, "=1+1\x0b"), _lead("다라건설", 900_000_000)]
@@ -45,15 +53,19 @@ def test_write_puts_everything_on_one_sheet(tmp_path):
     assert (tmp_path / "call_list_2026-12-14.md").exists()
 
     wb = load_workbook(tmp_path / "call_list_2026-12-14.xlsx")
-    main, full, notes = wb.worksheets
+    main, full, notes, trades = wb.worksheets
     assert main.title == calllist.SHEET_TITLE
     assert main["A1"].value == calllist.AUTO
+    assert trades.title == calllist.TRADE_SHEET and trades["A2"].value == "보통인부"
     headers, rows = _rows(main)
     assert headers == calllist.SHEET_NAMES and len(rows) == 2
-    # 직직직 공고 양식의 칸이 모두 있어야 한다.
+    assert len(headers) == len(set(headers))
+    # 직직직 기업 웹의 '새 프로젝트 등록'과 '새 모집공고 등록' 칸이 모두 있어야 한다.
     form = [
-        "근무일 시작", "근무일 종료", "근무 시간", "모집 인원", "모집 직종", "일급(원)", "지급일",
-        "근무 위치", "픽업서비스", "식사", "주차", "준비물", "추가사항",
+        "프로젝트명", "주소(도로명)", "상세주소", "시작일", "종료일", "프로젝트 설명",
+        "모집공고 제목", "모집 시작", "모집 마감", "근무 시작시간", "근무 종료시간",
+        "근무위치 주소", "근무위치 상세주소", "세부 직종", "모집 인원", "일급(원)", "채용 유형",
+        "작업일", "임금 지급일시", "픽업서비스", "식사", "주차", "추가 사항",
         "담당자 이름", "담당자 전화번호", "기업 전화번호",
     ]
     assert set(form) <= set(headers)
@@ -61,11 +73,14 @@ def test_write_puts_everything_on_one_sheet(tmp_path):
     row = rows[0]
     assert row["순위"].value == 1
     assert row["현장명"].value == "=1+1" and row["현장명"].data_type == "s"
+    assert row["프로젝트명"].value == "=1+1" and row["프로젝트명"].data_type == "s"
     assert row["규모(억원)"].value == 12.5
     assert row["근무 위치"].value == "부산(추정)"
-    assert row["직종(추정)"].value == "형틀목공, 철근공"
-    assert row["착공일"].value.date() == date(2026, 12, 15)
-    assert row["준공일"].value in ("", None)
+    assert row["직종(추정)"].value == "형틀목공(거푸집), 철근공"
+    assert row["시작일"].value.date() == date(2026, 12, 15)
+    assert row["종료일"].value in ("", None)
+    assert "건축공사" in row["프로젝트 설명"].value
+    assert "12.5억 원" in row["프로젝트 설명"].value
     assert row["계약일"].value.date() == date(2026, 12, 11)
     assert row["출처"].hyperlink.target == "https://example.com/a?b=1"
     assert row["통화 상태"].value == "전화 전"
