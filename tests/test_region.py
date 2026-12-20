@@ -19,6 +19,8 @@ def test_agency_nicknames_and_look_alikes_are_not_places():
     assert region.guess("건설 부산물 처리공사") == ""
     assert region.guess("종합경기장 보수공사") == ""
     assert region.guess("대구경 상수도관 및 상수원 여수로 정비공사") == ""
+    # 다른 낱말 속에 든 지명은 세지 않는다(당포항은 통영에 있다).
+    assert region.guess("당포항 정비공사(2차)") == ""
     assert region.guess("남양주 왕숙 조성공사") == "경기"
 
 
