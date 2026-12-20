@@ -44,6 +44,8 @@ def test_trades_use_jjj_names():
     ]
     assert calllist.jjj_trades("") == [] and calllist.jjj_trades(None) == []
     assert len(calllist.JJJ_TRADES) == len(set(calllist.JJJ_TRADES))
+    # 2026-12-20 직직직 화면의 세부 직종은 71개다.
+    assert len(calllist.JJJ_TRADES) == 71
 
 
 def test_write_puts_everything_on_one_sheet(tmp_path):
@@ -65,10 +67,11 @@ def test_write_puts_everything_on_one_sheet(tmp_path):
         "프로젝트명", "주소(도로명)", "상세주소", "시작일", "종료일", "프로젝트 설명",
         "모집공고 제목", "모집 시작", "모집 마감", "근무 시작시간", "근무 종료시간",
         "근무위치 주소", "근무위치 상세주소", "세부 직종", "모집 인원", "일급(원)", "채용 유형",
-        "작업일", "임금 지급일시", "픽업서비스", "식사", "주차", "추가 사항",
+        "작업일", "임금 지급일시", "지급 기준일", "픽업서비스", "식사", "주차", "추가 사항",
         "담당자 이름", "담당자 전화번호", "기업 전화번호",
     ]
     assert set(form) <= set(headers)
+    assert set(calllist.REQUIRED_COLS) <= set(headers)
 
     row = rows[0]
     assert row["순위"].value == 1
@@ -79,19 +82,41 @@ def test_write_puts_everything_on_one_sheet(tmp_path):
     assert row["직종(추정)"].value == "형틀목공(거푸집), 철근공"
     assert row["시작일"].value.date() == date(2026, 12, 15)
     assert row["종료일"].value in ("", None)
+    assert row["프로젝트 설명"].value.startswith("시공 가나건설")
     assert "건축공사" in row["프로젝트 설명"].value
     assert "12.5억 원" in row["프로젝트 설명"].value
     assert row["계약일"].value.date() == date(2026, 12, 11)
     assert row["출처"].hyperlink.target == "https://example.com/a?b=1"
     assert row["통화 상태"].value == "전화 전"
     assert row["업체 확인"].value == "미확인"
+    assert row["게재 동의"].value == "미확인"
     # 사람이 채우는 칸은 비어 있어야 한다. 담당자 칸은 프로그램이 절대 채우지 않는다.
-    for blank in set(calllist.FORM_COLS) - {"통화 상태", "업체 확인"}:
+    for blank in set(calllist.FORM_COLS) - set(calllist.HUMAN_DEFAULTS):
         assert row[blank].value is None
     assert row["기업 전화번호"].value is None
+    assert row["근무 시작시간"].number_format == "@"
+    assert row["담당자 전화번호"].number_format == "@"
 
     assert full.max_row == 4 and full["B2"].value == "큰건설"
     assert any("추정" in (c.value or "") for c in notes["A"])
+    assert any("직업안정법" in (c.value or "") for c in notes["A"])
+
+
+def test_check_formula_blocks_until_confirmed(tmp_path):
+    calllist.write(tmp_path, "2026-12-14", [_lead("가나건설", 1_250_000_000)], [])
+    _, rows = _rows(load_workbook(tmp_path / "call_list_2026-12-14.xlsx")[calllist.SHEET_TITLE])
+    cell = rows[0]["등록 점검"]
+    formula = cell.value
+    assert cell.data_type == "f" and formula.startswith("=IF(")
+    assert formula == calllist.check_formula(3)
+    # 업체 확인, 게재 동의, 필수 칸, 최저임금, 지급 기준일을 모두 본다.
+    names = calllist.SHEET_NAMES
+    letter = lambda name: calllist.get_column_letter(names.index(name) + 1) + "3"
+    for name in ["업체 확인", "게재 동의", "일급(원)", "임금 지급일시", "지급 기준일"] + calllist.REQUIRED_COLS:
+        assert letter(name) in formula
+    assert str(config.MIN_DAILY_WAGE) in formula
+    assert formula.count("(") == formula.count(")")
+    assert formula.endswith(f'"{calllist.READY}")))))')
 
 
 def test_site_region_and_company_phone_are_shown(tmp_path):
