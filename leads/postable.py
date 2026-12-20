@@ -1,7 +1,8 @@
 """직직직에 구인 공고를 올릴 수 있는 현장만 남긴다.
 
-남기는 기준(사용자가 2026-12-13에 정함):
-  1. 부울경(부산·울산·경남) 현장
+남기는 기준:
+  1. 지역. config.REGION_ALL이 참이면 전국(사용자가 2026-12-20에 정함),
+     거짓이면 부울경(부산·울산·경남)만 남긴다(2026-12-13 기준).
   2. 아직 준공하지 않은 공사(공사 중이거나 곧 착공). 준공이 2주 안 남은 현장은 뺀다.
   3. 일용 인력이 드는 공사(감리·용역·구매·납품·임차 계약은 뺀다)
 같은 회사의 같은 현장이 차수별로 여러 계약이면 한 줄만 남긴다.
@@ -28,6 +29,11 @@ def region_of(lead):
     return OUT if guess else UNKNOWN
 
 
+def in_scope(lead):
+    """현장 목록에 남길 지역인지. REGION_ALL이면 전국이 대상이다."""
+    return config.REGION_ALL or region_of(lead) == IN
+
+
 def is_open(lead, today):
     """준공까지 MIN_DAYS_LEFT일 넘게 남았으면 참. 준공일을 모르면 남긴다."""
     try:
@@ -49,11 +55,16 @@ def needs_labor(lead):
 
 
 def lookup_order(leads, today):
-    """현장지역을 조회할 순서. 부울경으로 짐작되는 것 먼저, 그다음 지역을 모르는 것.
+    """현장지역을 조회할 순서.
 
-    다른 지역으로 짐작되는 것, 준공한 것, 인력이 안 드는 것은 조회하지 않는다.
+    전국이 대상이면 받은 순서(점수 높은 순) 그대로다.
+    부울경만이면 부울경으로 짐작되는 것 먼저, 그다음 지역을 모르는 것이고
+    다른 지역으로 짐작되는 것은 조회하지 않는다.
+    준공한 것과 인력이 안 드는 것은 어느 쪽이든 조회하지 않는다.
     """
     ok = [x for x in leads if is_open(x, today) and needs_labor(x)]
+    if config.REGION_ALL:
+        return ok
     first = [x for x in ok if region_of(x) == IN]
     later = [x for x in ok if region_of(x) == UNKNOWN]
     return first + later
@@ -63,7 +74,7 @@ def keep(leads, today):
     """공고를 올릴 수 있는 현장만. 순서는 그대로 두고, 같은 현장은 앞의 한 줄만 남긴다."""
     seen, out = set(), []
     for x in leads:
-        if not (region_of(x) == IN and is_open(x, today) and needs_labor(x)):
+        if not (in_scope(x) and is_open(x, today) and needs_labor(x)):
             continue
         key = site_key(x)
         if key in seen:

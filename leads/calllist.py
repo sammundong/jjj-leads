@@ -1,7 +1,9 @@
 """현장 목록: 리드를 사람이 볼 파일(엑셀, 표)로 만든다.
 
 엑셀의 첫 시트 '현장 목록' 한 장에 다 모은다. 한 줄이 현장 하나다.
-파란 칸은 공공데이터로 채운 값, 주황 칸은 통화 후 사람이 채우는 직직직 공고 양식이다.
+칸의 이름과 순서는 직직직 기업 웹(company.3jik.com)의 '새 프로젝트 등록'과
+'새 모집공고 등록' 화면을 따른다(2026-12-20에 화면에서 확인).
+색을 칠한 칸은 통화 후 사람이 채우고, 나머지는 공공데이터로 채운다.
 """
 from datetime import date
 
@@ -15,15 +17,52 @@ from openpyxl.worksheet.properties import PageSetupProperties
 from . import config, select
 
 SHEET_TITLE = "현장 목록"
-AUTO, HUMAN, REF = "자동으로 채운 칸 (공공데이터)", "통화 후 사람이 채우는 칸 (직직직 공고 양식)", "참고"
-_GROUP_COLOR = {AUTO: "1F4E78", HUMAN: "C55A11", REF: "595959"}
+TRADE_SHEET = "직종목록"
+AUTO = "현장 정보 (공공데이터)"
+CALL = "통화 기록"
+PROJECT = "① 직직직 새 프로젝트 등록"
+POST = "② 직직직 새 모집공고 등록 (통화 후 채움)"
+REF = "참고"
+_GROUP_COLOR = {AUTO: "1F4E78", CALL: "7F6000", PROJECT: "375623", POST: "C55A11", REF: "595959"}
 
 CALL_STATES = ["전화 전", "통화함", "다시 걸기", "제외"]
 CHECK_STATES = ["미확인", "확인됨", "등록함", "등록 안 함"]
 YESNO = ["제공", "미제공"]
 
+# 직직직 '새 모집공고 등록'의 세부 직종 목록(2026-12-20 화면). 화면이 바뀌면 여기만 고친다.
+JJJ_TRADES = [
+    "보통인부", "조공", "작업반장", "철근공", "형틀목공(거푸집)", "석공", "철골공", "비계공", "목수",
+    "타일공", "도배공", "섀시공", "미장공", "유리공", "지붕&방수공", "건축도장공", "콘크리트공", "토공",
+    "포장공", "터널굴착공", "교량가설공", "중장비운전원", "측량사", "배관공", "용접공", "배관용접공",
+    "보온공", "도장공", "계측공", "기계설치공", "전기공", "전기용접공", "통신설비공", "소방설비공",
+    "케이블포설공", "고압전기공", "전기계측공", "냉난방공", "공조설비공", "위생설비공", "보일러공",
+    "덕트공", "조경공", "식재공", "조경석공", "잔디공", "수목관리사", "잠수부", "해양구조물공", "준설공",
+    "방파제공", "궤도공", "신호공", "전차선공", "터널공", "발파공", "특수용접공", "고소작업원",
+    "밀폐공간작업원", "해체공", "방사선비파괴검사원", "마루공", "상수도공", "하수도공", "정수시설공",
+    "하수처리공", "관로매설공", "방음&방진공", "보링공", "시설물유지보수공", "환경설비공",
+]
+# labor.py가 짐작한 직종 이름을 직직직 세부 직종 이름으로 바꾼다. 여기 없는 이름은 그대로 쓴다.
+_TO_JJJ = {
+    "형틀목공": "형틀목공(거푸집)",
+    "내선전공": "전기공",
+    "통신내선공": "통신설비공",
+    "방수공": "지붕&방수공",
+    "할석공": "해체공",
+}
+
+# 사람이 고르는 칸의 선택지. 직직직 화면의 버튼과 같다.
+DROPDOWNS = {
+    "통화 상태": CALL_STATES,
+    "업체 확인": CHECK_STATES,
+    "채용 유형": ["개인", "팀"],
+    "임금 지급일시": ["일급", "주급", "월급"],
+    "픽업서비스": YESNO,
+    "식사": YESNO,
+    "주차": ["무료", "유료", "불가"],
+}
+
 # (열 이름, 리드 키 또는 None, 너비, 묶음). None은 사람이 채우는 칸이다.
-# 주황 칸은 사용자가 알려 준 직직직 공고 양식(2026-12-13)을 따른다. 양식이 바뀌면 이 목록만 고친다.
+# ①과 ②의 칸은 직직직 화면의 입력 칸과 순서가 같다. 화면이 바뀌면 이 목록만 고친다.
 # 담당자 이름·전화번호는 통화에서 들은 것을 사람이 적는 칸이다. 이 프로그램은 절대 채우지 않는다.
 SHEET_COLS = [
     ("순위", "순위", 6, AUTO),
@@ -32,39 +71,48 @@ SHEET_COLS = [
     ("근무 위치", "현장위치", 18, AUTO),
     ("규모(억원)", "규모", 10, AUTO),
     ("공종·업종", "공종업종", 20, AUTO),
-    ("착공일", "착공일", 12, AUTO),
-    ("준공일", "준공일", 12, AUTO),
     ("하루 인원(추정)", "하루인원", 10, AUTO),
-    ("직종(추정)", "직종", 28, AUTO),
+    ("직종(추정)", "직직직직종", 30, AUTO),
     ("기업 전화번호", "기업전화", 16, AUTO),
     ("회사 주소", "회사주소", 34, AUTO),
     ("홈페이지", "홈페이지", 24, AUTO),
-    ("통화 상태", None, 11, HUMAN),
-    ("통화일", None, 12, HUMAN),
-    ("담당자 이름", None, 12, HUMAN),
-    ("담당자 전화번호", None, 16, HUMAN),
-    ("근무일 시작", None, 12, HUMAN),
-    ("근무일 종료", None, 12, HUMAN),
-    ("근무 시간", None, 13, HUMAN),
-    ("모집 직종", None, 16, HUMAN),
-    ("모집 인원", None, 10, HUMAN),
-    ("일급(원)", None, 11, HUMAN),
-    ("지급일", None, 12, HUMAN),
-    ("픽업서비스", None, 11, HUMAN),
-    ("식사", None, 9, HUMAN),
-    ("주차", None, 9, HUMAN),
-    ("준비물", None, 20, HUMAN),
-    ("추가사항", None, 28, HUMAN),
-    ("업체 확인", None, 11, HUMAN),
+    ("통화 상태", None, 11, CALL),
+    ("통화일", None, 12, CALL),
+    ("업체 확인", None, 11, CALL),
+    ("프로젝트명", "현장명", 40, PROJECT),
+    ("주소(도로명)", None, 30, PROJECT),
+    ("상세주소", None, 16, PROJECT),
+    ("시작일", "착공일", 12, PROJECT),
+    ("종료일", "준공일", 12, PROJECT),
+    ("프로젝트 설명", "프로젝트설명", 44, PROJECT),
+    ("모집공고 제목", None, 30, POST),
+    ("모집 시작", None, 12, POST),
+    ("모집 마감", None, 12, POST),
+    ("근무 시작시간", None, 11, POST),
+    ("근무 종료시간", None, 11, POST),
+    ("근무위치 주소", None, 30, POST),
+    ("근무위치 상세주소", None, 16, POST),
+    ("세부 직종", None, 16, POST),
+    ("모집 인원", None, 10, POST),
+    ("일급(원)", None, 11, POST),
+    ("채용 유형", None, 10, POST),
+    ("작업일", None, 22, POST),
+    ("임금 지급일시", None, 11, POST),
+    ("지급 기준일", None, 12, POST),
+    ("픽업서비스", None, 11, POST),
+    ("식사", None, 9, POST),
+    ("주차", None, 9, POST),
+    ("추가 사항", None, 34, POST),
+    ("담당자 이름", None, 12, POST),
+    ("담당자 전화번호", None, 16, POST),
     ("수요기관", "수요기관", 26, REF),
     ("계약구분", "계약구분", 10, REF),
     ("계약일", "날짜", 12, REF),
     ("출처", "출처", 11, REF),
 ]
 SHEET_NAMES = [name for name, _, _, _ in SHEET_COLS]
-HUMAN_DATE_COLS = {"통화일", "근무일 시작", "근무일 종료", "지급일"}
-YESNO_COLS = ["픽업서비스", "식사", "주차"]
-FORM_COLS = [name for name, _, _, group in SHEET_COLS if group == HUMAN]
+HUMAN_DATE_COLS = {"통화일", "모집 시작", "모집 마감"}
+FORM_COLS = [name for name, key, _, _ in SHEET_COLS if key is None]
 
 # 참고 시트('전체'): (열 이름, 리드 키, 너비)
 FIELDS = [
@@ -91,7 +139,7 @@ COLS = ["순위"] + [name for name, _, _ in FIELDS] + ["출처"]
 MD_COLS = [
     ("회사(원청)", "원청"), ("현장명", "현장명"), ("근무 위치", "현장위치"), ("규모(억원)", "규모"),
     ("착공일", "착공일"), ("준공일", "준공일"), ("하루 인원(추정)", "하루인원"),
-    ("직종(추정)", "직종"), ("기업 전화번호", "기업전화"),
+    ("직종(추정)", "직직직직종"), ("기업 전화번호", "기업전화"),
 ]
 DATE_KEYS = {"착공일", "준공일", "날짜"}
 
@@ -101,12 +149,41 @@ _LINK = Font(color="0563C1", underline="single")
 _HUMAN_FILL = PatternFill("solid", fgColor="FDF2E9")
 
 
+def scope_name():
+    """현장 목록에 남기는 지역을 말로."""
+    return "전국" if config.REGION_ALL else "부울경(부산·울산·경남)"
+
+
 def candidates(leads, today):
     """금액 범위 안의 리드를 그 안에서 다시 점수 매겨 돌려준다. 원본은 바꾸지 않는다."""
     in_range = [
         dict(x) for x in leads if config.CALL_MIN_WON <= x["규모"] <= config.CALL_MAX_WON
     ]
     return select.score(in_range, today=today)
+
+
+def jjj_trades(text):
+    """짐작한 직종(쉼표로 이은 글)을 직직직 세부 직종 이름으로 바꾼다. 목록에 없는 이름은 뺀다."""
+    out = []
+    for raw in str(text or "").split(","):
+        name = _TO_JJJ.get(raw.strip(), raw.strip())
+        if name in JJJ_TRADES and name not in out:
+            out.append(name)
+    return out
+
+
+def project_note(lead):
+    """직직직 '프로젝트 설명' 칸에 넣을 글. 공공데이터에 있는 사실만 쓴다."""
+    parts = []
+    kind = _value(lead, "공종업종")
+    if kind:
+        parts.append(kind)
+    if lead.get("수요기관"):
+        parts.append(f"발주 {lead['수요기관']}")
+    if lead.get("규모"):
+        parts.append(f"계약금액 약 {round(lead['규모'] / 1e8, 1):g}억 원")
+    parts.append("나라장터 공사계약 기준")
+    return " · ".join(parts)
 
 
 def _value(lead, key):
@@ -120,6 +197,10 @@ def _value(lead, key):
     if key == "공종업종":
         parts = [lead.get("공종") or "", lead.get("업종") or ""]
         return " / ".join(p for p in dict.fromkeys(parts) if p)
+    if key == "직직직직종":
+        return ", ".join(jjj_trades(lead.get("직종")))
+    if key == "프로젝트설명":
+        return project_note(lead)
     return lead.get(key, "")
 
 
@@ -133,8 +214,8 @@ def to_markdown(chosen, stamp):
     lines = [
         f"# 현장 목록 {stamp}",
         "",
-        f"나라장터 최근 공사계약 중 부울경, {low:g}억~{high:g}억 원, 아직 준공하지 않은 현장 {len(chosen)}곳.",
-        "인원과 직종은 추정이다. 근무일·일급·담당자 같은 공고 칸은 엑셀에서 통화 후 채운다.",
+        f"나라장터 최근 공사계약 중 {scope_name()}, {low:g}억~{high:g}억 원, 아직 준공하지 않은 현장 {len(chosen)}곳.",
+        "인원과 직종은 추정이다. 근무시간·일급·담당자 같은 모집공고 칸은 엑셀에서 통화 후 채운다.",
         "",
         "| " + " | ".join(header) + " |",
         "|" + "---|" * len(header),
@@ -183,9 +264,9 @@ def _print_setup(ws, title_rows):
     ws.print_title_rows = title_rows
 
 
-def _dropdown(ws, name, choices, last):
+def _dropdown(ws, name, formula, last):
     letter = get_column_letter(SHEET_NAMES.index(name) + 1)
-    rule = DataValidation(type="list", formula1='"' + ",".join(choices) + '"')
+    rule = DataValidation(type="list", formula1=formula)
     ws.add_data_validation(rule)
     rule.add(f"{letter}3:{letter}{last}")
 
@@ -235,10 +316,10 @@ def _main_sheet(ws, chosen):
                     cell.value = CHECK_STATES[0]
     if chosen:
         last = len(chosen) + 2
-        _dropdown(ws, "통화 상태", CALL_STATES, last)
-        _dropdown(ws, "업체 확인", CHECK_STATES, last)
-        for name in YESNO_COLS:
-            _dropdown(ws, name, YESNO, last)
+        for name, choices in DROPDOWNS.items():
+            _dropdown(ws, name, '"' + ",".join(choices) + '"', last)
+        # 세부 직종은 선택지가 많아 '직종목록' 시트를 가리킨다.
+        _dropdown(ws, "세부 직종", f"='{TRADE_SHEET}'!$A$2:$A${len(JJJ_TRADES) + 1}", last)
     ws.freeze_panes = "D3"
     ws.auto_filter.ref = f"A2:{get_column_letter(len(SHEET_COLS))}{len(chosen) + 2}"
     _print_setup(ws, "1:2")
@@ -270,6 +351,13 @@ def _fill_sheet(ws, leads):
     _print_setup(ws, "1:1")
 
 
+def _trade_sheet(ws):
+    _head(ws, 1, 1, "직직직 세부 직종")
+    ws.column_dimensions["A"].width = 24
+    for r, name in enumerate(JJJ_TRADES, 2):
+        _put(ws, r, 1, name)
+
+
 def write_xlsx(path, chosen, everything):
     wb = Workbook()
     ws = wb.active
@@ -280,6 +368,7 @@ def write_xlsx(path, chosen, everything):
     notes_ws.column_dimensions["A"].width = 120
     for r, line in enumerate(notes(), 1):
         _put(notes_ws, r, 1, line)
+    _trade_sheet(wb.create_sheet(TRADE_SHEET))
     wb.save(path)
 
 
@@ -288,24 +377,35 @@ def notes():
     return [
         f"'{SHEET_TITLE}' 시트 보는 법",
         "",
-        "한 줄이 현장 하나다. 파란 칸은 공공데이터로 채운 값이고, 주황 칸은 통화 후 사람이 채우는 직직직 공고 양식이다.",
-        f"남긴 현장: 부울경(부산·울산·경남), {low:g}억~{high:g}억 원, 아직 준공하지 않았고 일용 인력이 드는 공사.",
-        "뺀 계약: 다른 지역, 준공일이 지난 것, 이름에 " + "·".join(config.NO_LABOR_WORDS) + "이 들어간 것. 빠진 계약은 '전체(참고)' 시트에 있다.",
+        "한 줄이 현장 하나다. 색을 칠한 칸은 통화 후 사람이 채우고, 나머지는 공공데이터로 채운 값이다.",
+        "①과 ②의 칸은 직직직 기업 웹(company.3jik.com)의 입력 칸과 이름·순서가 같다. 왼쪽부터 차례로 옮겨 적으면 된다.",
+        f"남긴 현장: {scope_name()}, {low:g}억~{high:g}억 원, 아직 준공하지 않았고 일용 인력이 드는 공사.",
+        "뺀 계약: 준공일이 지난 것, 이름에 " + "·".join(config.NO_LABOR_WORDS) + "이 들어간 것. 빠진 계약은 '전체(참고)' 시트에 있다.",
         "",
-        "파란 칸이 어디서 왔는지",
+        "① 새 프로젝트 등록 (프로젝트 관리 > 새 프로젝트)",
+        "프로젝트명, 시작일, 종료일, 프로젝트 설명은 계약 정보로 미리 채웠다. 시작일은 착공일, 종료일은 준공일이다.",
+        "주소는 직직직 화면에서 '주소 검색'으로 도로명주소를 골라야 한다. 공공데이터에는 시·군·구까지만 있어서 통화에서 현장 주소를 물어 적는다.",
+        "",
+        "② 새 모집공고 등록 (프로젝트 상세 > 새 모집공고)",
+        "모집공고 제목, 근무시간, 근무위치, 세부 직종, 모집 인원, 일급, 채용 유형, 작업일, 임금 지급일시, 담당자 정보는 화면에서 필수 칸이다.",
+        "세부 직종은 '직종목록' 시트의 이름 중에서 고른다. 직직직 화면의 선택지와 같다.",
+        "직종이 여러 개면(화면의 '직종 추가') 그 현장 줄을 복사해 직종마다 한 줄씩 적는다. 프로젝트명과 모집공고 제목이 같은 줄은 공고 하나다.",
+        "작업일은 화면의 달력에서 고르는 날짜다. '12/24~12/31 (일요일 제외)'처럼 적는다.",
+        "임금 지급일시가 주급이면 지급 기준일에 요일을, 월급이면 날짜를 적는다. 일급은 매일 지급이라 비워 둔다.",
+        "준비물은 화면에 따로 칸이 없으므로 '추가 사항'에 함께 적는다.",
+        "",
+        "공공데이터 칸이 어디서 왔는지",
         "출처: 공공데이터포털 조달청 나라장터 계약정보서비스(공사). 개인 이름과 개인 전화번호는 받지 않는다.",
-        "근무 위치: 계약별 공사서비스정보의 공사현장지역. 값이 없으면 기관 이름으로 짐작한 시도를 '(추정)'을 붙여 적는다. 실제 집합 장소는 통화에서 확인한다.",
+        "근무 위치: 계약별 공사서비스정보의 공사현장지역. 값이 없으면 기관 이름으로 짐작한 시도를 '(추정)'을 붙여 적는다.",
         "기업 전화번호, 회사 주소, 홈페이지: 회사 대표 정보다. 조달업체 기본정보 API나 회사 공식 홈페이지에서 확인한 값이며, 없으면 비어 있다.",
         "",
         "필요 인력은 공공 API에 없어서 아래처럼 계산한 추정이다.",
         f"연인원(추정) = 계약금액 ÷ 1.1 × 노무비율 {config.LABOR_RATE:.0%} ÷ 하루 평균 노임 {config.AVG_DAILY_WAGE:,}원",
         f"하루 인원(추정) = 연인원 ÷ (착공일~준공일 달력일수 × 작업일 비율 {config.WORKDAY_RATIO:.2f})",
-        "직종(추정) = 공종·업종·현장명에 나오는 말로 짐작한 직종.",
+        "직종(추정) = 공종·업종·현장명에 나오는 말로 짐작한 직종을 직직직 세부 직종 이름으로 적은 것.",
         "장기계속공사는 총 계약금액과 총 준공일로 계산하므로 이번 차수의 실제 인원과 다를 수 있다.",
         "",
-        "주황 칸 채우는 법",
-        "근무일, 근무 시간, 모집 직종과 인원, 일급, 지급일, 픽업·식사·주차, 준비물은 공공 데이터에 없다. 회사의 현장 담당자에게 물어야만 알 수 있다.",
-        "직종이나 날짜마다 인원이 다르면 그 현장 줄을 복사해 직종·근무일을 나눠 적는다.",
+        "올리기 전에",
         "담당자 이름·전화번호는 통화에서 들은 것만 적는다. 이 칸을 채운 파일은 GitHub에 올리지 않는다.",
         "'업체 확인'이 '확인됨'인 줄만 직직직에 올린다. 업체가 요청하지 않은 인원을 구인 글로 올리면 거짓 구인광고가 될 수 있다.",
     ]

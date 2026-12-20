@@ -48,7 +48,7 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
     everything = select.score(labor.add_estimates(leads), today=today)
     in_range = calllist.candidates(everything, today)
 
-    # 현장지역·업종은 계약 1건씩 조회해야 해서 부울경으로 보이는 것부터, 그다음 지역을 모르는 것만 묻는다.
+    # 현장지역·업종은 계약 1건씩 조회해야 해서 postable.lookup_order가 정한 순서로 SITE_INFO_MAX건만 묻는다.
     asked_leads = postable.lookup_order(in_range, today)[:config.SITE_INFO_MAX]
     asked, filled = site.add_site_info(key, asked_leads)
     by_number = {x["untyCntrctNo"]: x for x in everything}
@@ -60,7 +60,10 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
                 same.update({k: x[k] for k in ("현장지역", "업종", "직종")})
     print(f"현장지역·업종 조회 {asked}건 중 {filled}건 채움")
     to_call = postable.keep(in_range, today)
-    print(f"공고를 올릴 수 있는 현장: 금액 범위 {len(in_range)}건 중 {len(to_call)}건 (부울경, 준공 전)")
+    print(
+        f"공고를 올릴 수 있는 현장: 금액 범위 {len(in_range)}건 중 {len(to_call)}건 "
+        f"({calllist.scope_name()}, 준공 전)"
+    )
 
     leads = select.top_n(everything, top)
 
