@@ -15,7 +15,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.properties import PageSetupProperties
 
-from . import config, select
+from . import config, region, select
 
 SHEET_TITLE = "현장 목록"
 TRADE_SHEET = "직종목록"
@@ -238,10 +238,13 @@ def _value(lead, key):
     if key == "규모":
         return round(lead["규모"] / 1e8, 1)
     if key == "현장위치":
-        # 현장지역은 API 값, 지역은 기관 이름으로 짐작한 값이라 표시를 붙인다.
+        # 현장지역은 API 값이다. 없으면 현장명·기관 이름으로 짐작한 시도에 표시를 붙인다.
         if lead.get("현장지역"):
             return lead["현장지역"]
-        return f"{lead['지역']}(추정)" if lead.get("지역") else ""
+        guess = region.of(lead)
+        return f"{guess}(추정)" if guess else ""
+    if key == "지역":
+        return region.of(lead)
     if key == "공종업종":
         parts = [lead.get("공종") or "", lead.get("업종") or ""]
         return " / ".join(p for p in dict.fromkeys(parts) if p)
@@ -454,7 +457,7 @@ def notes():
         "",
         "공공데이터 칸이 어디서 왔는지",
         "출처: 공공데이터포털 조달청 나라장터 계약정보서비스(공사). 개인 이름과 개인 전화번호는 받지 않는다.",
-        "근무 위치: 계약별 공사서비스정보의 공사현장지역. 값이 없으면 기관 이름으로 짐작한 시도를 '(추정)'을 붙여 적는다.",
+        "근무 위치: 계약별 공사서비스정보의 공사현장지역. 값이 없으면 현장명의 지명(없으면 기관 이름)으로 짐작한 시도를 '(추정)'을 붙여 적는다.",
         "기업 전화번호, 회사 주소, 홈페이지: 회사 대표 정보다. 조달업체 기본정보 API나 회사 공식 홈페이지에서 확인한 값이며, 없으면 비어 있다.",
         "",
         "필요 인력은 공공 API에 없어서 아래처럼 계산한 추정이다.",
