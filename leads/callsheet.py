@@ -110,6 +110,11 @@ POST_COLS = (
         ("업체명", "회사(원청)", 24, G_AUTO),
         ("대표번호", "기업 전화번호", 15, G_AUTO),
         ("공사 이름", "현장명", 40, G_AUTO),
+        ("회사 지역", "회사 지역", 9, G_AUTO),
+        ("회사 시·군·구", "회사 시·군·구", 12, G_AUTO),
+        ("현장 지역", "현장 지역", 9, G_AUTO),
+        ("현장 시·군·구", "현장 시·군·구", 14, G_AUTO),
+        ("회사·현장", "회사·현장", 20, G_AUTO),
     ]
     + [(name, None, _WIDTH[name], G_CALL) for name in PAPER[0][3]]
     + [(name, None, _WIDTH[name], G_MUST) for name in MUST_FIELDS]
@@ -171,8 +176,22 @@ _HUMAN_FILL = PatternFill("solid", fgColor="FDF2E9")
 _FORMULA_FILL = PatternFill("solid", fgColor="E2EFDA")
 _CALC_FILL = PatternFill("solid", fgColor="EDEDED")
 _LATE_FILL = PatternFill(start_color="F8CBAD", end_color="F8CBAD", fill_type="solid")
-PAPER_ROW_PT = 92
-PAPER_COLS = 2 + len(PAPER)
+PAPER_ROW_PT = 112
+# 출력 양식의 칸: 번호, 회사 지역, 업체, PAPER의 칸들, 보기(지역 고르기 칸이 정하는 필터용 칸)
+PAPER_LEFT = ["번호", "회사 지역", "업체 (미리 인쇄: 공공데이터)"]
+PAPER_COLS = len(PAPER_LEFT) + len(PAPER) + 1
+SHOW = "보기"
+SHOWN = "O"
+ALL = "전체"
+REGION_CHOICES = [ALL] + calllist.REGION_ORDER + [calllist.REGION_OTHER]
+PAPER_HEAD = len(SCRIPT) + 6  # 머리글 줄 번호: 제목 1 + 통화 문장 + 안내 3 + 지역 고르기 1 + 1
+PAPER_PICK = f"$D${PAPER_HEAD - 1}"  # 지역 고르기 칸
+PICK_HINT = (
+    "◀ 여기서 지역을 고른 뒤 [데이터 > 다시 적용](Ctrl+Alt+L)을 누르면 회사가 그 지역에 있는 줄만 보인다. "
+    "그대로 인쇄하면 그 지역만 인쇄된다. 머리글의 ▼ 단추로 '회사 지역'을 직접 골라도 된다."
+)
+REGION_HEADS = ["회사 지역", "업체 수 (줄 수)", "전화한 곳", "컨택 성공", "공고로 올린 곳"]
+REGION_TABLE_ROW = 21  # 요약 시트에서 지역별 표의 머리글 줄
 
 
 def _col(name):
@@ -188,8 +207,12 @@ def paper_facts(values):
         str(values.get("회사(원청)") or ""),
         f"☎ {values.get('기업 전화번호') or '(대표번호 없음: 회사 홈페이지에서 확인)'}",
         f"공사: {values.get('현장명') or ''}",
-        f"위치: {place or '(모름)'}",
+        f"현장 위치: {place or '(모름)'}",
+        f"회사 소재지: {values.get('회사 지역')} {values.get('회사 시·군·구')}",
     ]
+    relation = values.get("회사·현장")
+    if relation in (calllist.REL_OUT, calllist.REL_IN):
+        lines.append(f"※ {relation} (근무 위치는 현장 주소로)")
     trades = values.get("직종(추정)")
     if trades:
         lines.append(f"직종(추정): {trades}")
@@ -198,7 +221,7 @@ def paper_facts(values):
 
 def _paper_sheet(ws, chosen):
     """A4 가로. 맨 위에 통화 문장, 그 아래 업체 한 곳이 한 줄. 머리글은 쪽마다 다시 인쇄된다."""
-    widths = [4, 30] + [width for _, width, _, _ in PAPER]
+    widths = [4, 7, 30] + [width for _, width, _, _ in PAPER] + [4]
     for i, width in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
 
@@ -220,22 +243,59 @@ def _paper_sheet(ws, chosen):
     banner(row, NOT_SAID, 14)
     banner(row + 1, LEGEND, 26, fill="FFF2CC")
     banner(row + 2, KEEP, 26, fill="FCE4D6")
-    head = row + 3
-    heads = ["번호", "업체 (미리 인쇄: 공공데이터)"] + [name for name, _, _, _ in PAPER]
+    # 지역 고르기 줄: 왼쪽 이름, D칸의 선택 칸, 오른쪽 안내
+    pick = row + 3
+    assert pick + 1 == PAPER_HEAD
+    ws.merge_cells(start_row=pick, start_column=1, end_row=pick, end_column=3)
+    label = ws.cell(row=pick, column=1)
+    label.value = "지역 고르기 (회사 주소 기준) ▶"
+    label.font = Font(bold=True, size=10)
+    label.alignment = Alignment(horizontal="right", vertical="center")
+    choice = ws.cell(row=pick, column=4)
+    choice.value = ALL
+    choice.font = Font(bold=True, size=11)
+    choice.fill = PatternFill("solid", fgColor="FFFF00")
+    choice.border = _BOX
+    choice.alignment = Alignment(horizontal="center", vertical="center")
+    rule = DataValidation(type="list", formula1='"' + ",".join(REGION_CHOICES) + '"')
+    ws.add_data_validation(rule)
+    rule.add(choice.coordinate)
+    ws.merge_cells(start_row=pick, start_column=5, end_row=pick, end_column=PAPER_COLS)
+    hint = ws.cell(row=pick, column=5)
+    hint.value = PICK_HINT
+    hint.font = Font(size=9)
+    hint.alignment = _TOP
+    ws.row_dimensions[pick].height = 26
+
+    head = PAPER_HEAD
+    heads = PAPER_LEFT + [name for name, _, _, _ in PAPER] + [SHOW]
     for i, name in enumerate(heads, 1):
-        cell = calllist._head(ws, head, i, name, "7F6000" if i == PAPER_COLS else "1F4E78")
+        cell = calllist._head(ws, head, i, name, "7F6000" if i >= PAPER_COLS - 1 else "1F4E78")
         cell.border = _BOX
     ws.row_dimensions[head].height = 20
 
+    listed = " ,".join(f'$B{{r}}="{name}"' for name in calllist.REGION_ORDER).replace(" ,", ",")
     for r, lead in enumerate(chosen, head + 1):
         values = calllist.shown(lead)
-        cells = [r - head, paper_facts(values)] + [text for _, _, text, _ in PAPER]
+        cells = [r - head, values["회사 지역"], paper_facts(values)] + [text for _, _, text, _ in PAPER]
         for i, value in enumerate(cells, 1):
             cell = calllist._put(ws, r, i, value)
             cell.alignment = _TOP
             cell.border = _BOX
-            cell.font = Font(size=9, bold=(i == 2))
+            cell.font = Font(size=9, bold=(i in (2, 3)))
+        # 보기 칸: 지역 고르기 칸에서 고른 지역의 줄에만 O가 뜬다. 이 칸에 필터가 걸려 있다.
+        show = ws.cell(row=r, column=PAPER_COLS)
+        show.value = (
+            f'=IF({PAPER_PICK}="{ALL}","{SHOWN}",IF({PAPER_PICK}="{calllist.REGION_OTHER}",'
+            f'IF(OR({listed.format(r=r)}),"","{SHOWN}"),IF($B{r}={PAPER_PICK},"{SHOWN}","")))'
+        )
+        show.border = _BOX
+        show.font = Font(size=8, color="808080")
+        show.alignment = Alignment(horizontal="center", vertical="top")
         ws.row_dimensions[r].height = PAPER_ROW_PT
+    # 머리글에 자동 필터를 걸고, 보기 칸은 O인 줄만 보이게 해 둔다(지역을 고른 뒤 '다시 적용'을 누르면 적용된다).
+    ws.auto_filter.ref = f"A{head}:{get_column_letter(PAPER_COLS)}{head + max(len(chosen), 1)}"
+    ws.auto_filter.add_filter_column(PAPER_COLS - 1, [SHOWN])
 
     ws.page_setup.paperSize = 9  # A4
     ws.page_setup.orientation = "landscape"
@@ -441,7 +501,47 @@ def _summary_sheet(ws, rows):
                 cell.font = Font(bold=True)
     for i, line in enumerate(SUMMARY_NOTES):
         ws.cell(row=6 + SUMMARY_WEEKS + i, column=1).value = line
+
+    # 지역별 표: 회사 지역마다 업체 수, 전화한 곳, 컨택 성공, 공고로 올린 곳
+    top = REGION_TABLE_ROW
+    ws.cell(row=top - 1, column=1).value = "지역별 요약 (회사 주소 기준, 기간과 상관없이)"
+    ws.cell(row=top - 1, column=1).font = Font(bold=True, size=12)
+    for col, name in enumerate(REGION_HEADS, 1):
+        calllist._head(ws, top, col, name)
+    for i, line in enumerate(region_formulas(top, last), 1):
+        for col, value in enumerate(line, 1):
+            cell = ws.cell(row=top + i, column=col)
+            cell.value = value
+            cell.border = _BOX
+            if i > len(calllist.REGION_ORDER):
+                cell.font = Font(bold=(i == len(calllist.REGION_ORDER) + 2))
+    ws.cell(row=top + len(calllist.REGION_ORDER) + 4, column=1).value = (
+        f"'{calllist.REGION_OTHER}'는 위 여섯 지역이 아닌 곳과 회사 지역이 '{calllist.UNKNOWN}'인 줄이다. "
+        "업체 수는 줄 수(현장 수)이고, 같은 회사의 현장이 여러 개면 여러 번 센다."
+    )
     calllist._print_setup(ws, "3:3")
+
+
+def region_formulas(top, last):
+    """요약 시트의 지역별 표: 지역 여섯 줄, 기타 한 줄, 합계 한 줄."""
+    def rng(name):
+        return f"'{POST_SHEET}'!${_col(name)}$3:${_col(name)}${last}"
+
+    region, called, result, posted = rng("회사 지역"), rng("통화일"), rng("통화 결과"), rng("올린 날")
+    lines = []
+    for name in calllist.REGION_ORDER:
+        lines.append([
+            name, f'=COUNTIF({region},"{name}")', f'=COUNTIFS({region},"{name}",{called},">0")',
+            f'=COUNTIFS({region},"{name}",{result},"{CONTACTED}")', f'=COUNTIFS({region},"{name}",{posted},">0")',
+        ])
+    first, end, total = top + 1, top + len(calllist.REGION_ORDER), top + len(calllist.REGION_ORDER) + 2
+    lines.append([calllist.REGION_OTHER] + [
+        f"={letter}{total}-SUM({letter}{first}:{letter}{end})" for letter in "BCDE"
+    ])
+    lines.append([
+        "합계", f"=COUNTA({rng('순위')})", f"=COUNT({called})", f'=COUNTIF({result},"{CONTACTED}")', f"=COUNT({posted})",
+    ])
+    return lines
 
 
 def add_sheets(wb, chosen):
@@ -464,7 +564,8 @@ def notes():
         "5. 국세청 사업자등록 상태와 체불사업주·산재 공표 명단을 보고 '사업자 상태·명단'을 '확인함'으로 바꾼다.",
         f"6. '{GO}' 칸에 '{GO}'이 뜬 줄만 올린다. 다른 글이 보이면 그 글이 막힌 이유다. 올릴 때는 '외부 공고 원문'을 관리자 웹의 외부 공고에 붙이거나, 기업 웹 등록 창에 값을 넣는다.",
         "7. 올린 뒤에는 올린 곳, 올린 날, 마지막 확인한 날, 다시 확인할 날, 업체가 말한 전화 온 횟수와 실제 나온 사람 수를 적는다. 다시 확인할 날이 지난 줄은 붉게 칠해지고 '다시 확인' 칸에 글이 뜬다.",
-        f"8. '{SUMMARY_SHEET}' 시트가 전화한 곳, 받은 곳, 컨택 성공, 공고로 올린 곳, 전화가 왔다고 답한 곳을 주 단위로 센다.",
+        f"8. '{SUMMARY_SHEET}' 시트가 전화한 곳, 받은 곳, 컨택 성공, 공고로 올린 곳, 전화가 왔다고 답한 곳을 주 단위로 센다. 그 아래 표는 회사 지역마다 업체 수, 전화한 곳, 컨택 성공, 공고로 올린 곳을 센다.",
+        f"지역만 골라 인쇄하기: '{PRINT_SHEET}' 시트 위쪽의 노란 '지역 고르기' 칸에서 지역을 고르고 데이터 > 다시 적용(Ctrl+Alt+L)을 누른다. '{SHOW}' 칸에 {SHOWN}가 뜬 줄만 남고, 그대로 인쇄하면 그 지역만 인쇄된다. 다시 다 보려면 '{ALL}'를 고르고 다시 적용을 누른다.",
         KEEP,
         "통화 칸과 담당자 칸을 채운 엑셀은 GitHub에 올리지 않는다.",
         f"'{POST_SHEET}'의 최저임금 점검은 작업 시작일의 연도와 근무시간(휴게 제외, 8시간 초과분 1.5배)으로 계산한다. 야간 근무 가산은 계산하지 않으므로 06시 전이나 22시 뒤가 끼면 사람이 따로 본다.",

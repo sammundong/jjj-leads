@@ -81,11 +81,13 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
         published = notion.publish(client, to_call, today)
         print(f"노션: {len(published)}곳 추가")
     # 엑셀에는 공고를 올릴 수 있는 현장을 모두 넣는다(같은 회사의 다른 현장도 한 줄씩).
-    # 경남권(경남 → 부산 → 울산)을 앞에 두고 자른다. 그래야 엑셀 줄 수 제한에 경남권 현장이 밀려나지 않는다.
-    chosen = calllist.region_first(to_call)[:config.SHEET_MAX]
-    near = sum(1 for x in chosen if calllist.place_rank(calllist.shown(x).get("근무 위치")) < len(calllist.REGION_FIRST))
-    print(f"엑셀 줄 순서: {calllist.REGION_FIRST_NAME}. 경남권 {near}곳이 앞에 있다")
-    cached, fetched, api = corp.fill(key, chosen, ROOT / "corp_phones.csv", today)
+    # 회사 주소가 있어야 지역 순서로 세울 수 있으므로 전화번호·주소를 먼저 채우고 줄을 세운다.
+    # 현장지역 조회(SITE_INFO_MAX)와 회사 정보 조회 건수를 늘리지 않으려고 점수 상위 SHEET_MAX곳 안에서만 순서를 바꾼다.
+    pool = to_call[:config.SHEET_MAX]
+    cached, fetched, api = corp.fill(key, pool, ROOT / "corp_phones.csv", today)
+    chosen = calllist.region_first(pool)
+    home = sum(1 for x in chosen if calllist.shown(x)["회사 지역"] == calllist.HOME)
+    print(f"엑셀 줄 순서: {calllist.REGION_FIRST_NAME}. 회사가 {calllist.HOME}인 현장 {home}곳이 맨 앞에 있다")
     with_phone = sum(1 for x in chosen if x.get("기업전화"))
     print(
         f"기업 전화번호: {len(chosen)}곳 중 {with_phone}곳 "
