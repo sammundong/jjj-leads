@@ -117,6 +117,21 @@ def check(stamp):
              for v in (row["회사 지역"].value for row in rows)]
     if order != sorted(order):
         problems.append("줄이 회사 지역 순서로 서 있지 않다")
+    # 맨 앞은 '시작하기'이고, 지역별 인쇄 시트의 줄을 다 더하면 현장 수와 같다.
+    if wb.sheetnames[0] != callsheet.GUIDE_SHEET:
+        problems.append(f"맨 앞 시트가 '{callsheet.GUIDE_SHEET}'가 아니다: {wb.sheetnames[0]}")
+    paged = {}
+    for name in callsheet.REGION_CHOICES[1:]:
+        title = callsheet.region_sheet(name)
+        if title in wb.sheetnames:
+            sheet = wb[title]
+            paged[name] = sum(
+                1 for r in range(callsheet.PAPER_HEAD + 1, sheet.max_row + 1)
+                if sheet.cell(row=r, column=1).value is not None
+            )
+    print(f"지역별 인쇄 시트의 줄 수: {paged}")
+    if sum(paged.values()) != len(rows):
+        problems.append(f"지역별 인쇄 시트의 줄을 더하면 {sum(paged.values())}, 현장은 {len(rows)}")
     if set(kinds) != {site_images.AI}:
         problems.append(f"이미지 종류가 모두 '{site_images.AI}'가 아니다: {kinds}")
 
@@ -192,6 +207,10 @@ def capture(stamp):
         tmp = Path(tmp)
         slim = tmp / "slim.xlsx"
         wb = load_workbook(OUT / f"call_list_{stamp}.xlsx")
+        shots.insert(0, ("0_start", callsheet.GUIDE_SHEET, "A1:E40"))
+        home = callsheet.region_sheet(calllist.HOME)
+        if home in wb.sheetnames:
+            shots.append(("10_home", home, f"A1:{get_column_letter(callsheet.PAPER_COLS - 1)}{callsheet.PAPER_HEAD + 4}"))
         del wb[calllist.FULL_SHEET]
         wb.save(slim)
         for name, sheet, area in shots:

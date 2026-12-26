@@ -11,6 +11,7 @@ from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
+from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.properties import PageSetupProperties
 
@@ -190,6 +191,11 @@ PICK_HINT = (
     "◀ 여기서 지역을 고른 뒤 [데이터 > 다시 적용](Ctrl+Alt+L)을 누르면 회사가 그 지역에 있는 줄만 보인다. "
     "그대로 인쇄하면 그 지역만 인쇄된다. 머리글의 ▼ 단추로 '회사 지역'을 직접 골라도 된다."
 )
+REGION_SHEET_HINT = (
+    "이 시트에는 회사 지역이 '{region}'인 업체만 있다(회사 주소 기준). 고르거나 누를 것 없이 이대로 인쇄한다(Ctrl+P). "
+    "번호는 '공고 올리기' 시트의 순위와 같다."
+)
+GUIDE_SHEET = "시작하기"
 REGION_HEADS = ["회사 지역", "업체 수 (줄 수)", "전화한 곳", "컨택 성공", "공고로 올린 곳"]
 REGION_TABLE_ROW = 21  # 요약 시트에서 지역별 표의 머리글 줄
 
@@ -219,14 +225,36 @@ def paper_facts(values):
     return "\n".join(lines)
 
 
-def _paper_sheet(ws, chosen):
-    """A4 가로. 맨 위에 통화 문장, 그 아래 업체 한 곳이 한 줄. 머리글은 쪽마다 다시 인쇄된다."""
+def region_sheet(name):
+    """그 지역 업체만 모은 인쇄용 시트의 이름."""
+    return f"통화용 {name}"
+
+
+def region_counts(chosen):
+    """{지역 이름: 줄 수}. 지역 이름은 여섯 지역과 '기타'이고 회사 주소 기준이다."""
+    groups = [calllist.region_group(calllist.shown(lead)["회사 지역"]) for lead in chosen]
+    return {name: groups.count(name) for name in REGION_CHOICES[1:]}
+
+
+def _paper_sheet(ws, chosen, region=None):
+    """A4 가로. 맨 위에 통화 문장, 그 아래 업체 한 곳이 한 줄. 머리글은 쪽마다 다시 인쇄된다.
+
+    region을 주면 회사가 그 지역에 있는 줄만 넣는다(고르거나 누를 것 없이 그대로 인쇄하는 시트).
+    번호는 어느 시트에서나 '공고 올리기'의 순위와 같다.
+    """
+    full = region is None
+    last_col = PAPER_COLS if full else PAPER_COLS - 1  # 지역 시트에는 '보기' 칸이 없다
+    numbered = [
+        (number, lead) for number, lead in enumerate(chosen, 1)
+        if full or calllist.region_group(calllist.shown(lead)["회사 지역"]) == region
+    ]
+    ws.sheet_properties.tabColor = "7F6000" if full else "ED7D31"
     widths = [4, 7, 30] + [width for _, width, _, _ in PAPER] + [4]
-    for i, width in enumerate(widths, 1):
+    for i, width in enumerate(widths[:last_col], 1):
         ws.column_dimensions[get_column_letter(i)].width = width
 
     def banner(row, text, height, bold=False, fill=None):
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=PAPER_COLS)
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=last_col)
         cell = ws.cell(row=row, column=1)
         cell.value = text
         cell.alignment = _TOP
@@ -235,7 +263,8 @@ def _paper_sheet(ws, chosen):
             cell.fill = PatternFill("solid", fgColor=fill)
         ws.row_dimensions[row].height = height
 
-    banner(1, "직직직 통화용 양식: 출력해서 전화하면서 체크한다 (컨택이 된 줄만 엑셀 '공고 올리기' 시트에 옮겨 적는다)", 18, bold=True)
+    where = "" if full else f" · 회사 지역 '{region}' {len(numbered)}곳"
+    banner(1, f"직직직 통화용 양식{where}: 출력해서 전화하면서 체크한다 (컨택이 된 줄만 엑셀 '공고 올리기' 시트에 옮겨 적는다)", 18, bold=True)
     row = 2
     for title, text in SCRIPT:
         banner(row, f"[{title}] {text}", 26)
@@ -246,43 +275,49 @@ def _paper_sheet(ws, chosen):
     # 지역 고르기 줄: 왼쪽 이름, D칸의 선택 칸, 오른쪽 안내
     pick = row + 3
     assert pick + 1 == PAPER_HEAD
-    ws.merge_cells(start_row=pick, start_column=1, end_row=pick, end_column=3)
-    label = ws.cell(row=pick, column=1)
-    label.value = "지역 고르기 (회사 주소 기준) ▶"
-    label.font = Font(bold=True, size=10)
-    label.alignment = Alignment(horizontal="right", vertical="center")
-    choice = ws.cell(row=pick, column=4)
-    choice.value = ALL
-    choice.font = Font(bold=True, size=11)
-    choice.fill = PatternFill("solid", fgColor="FFFF00")
-    choice.border = _BOX
-    choice.alignment = Alignment(horizontal="center", vertical="center")
-    rule = DataValidation(type="list", formula1='"' + ",".join(REGION_CHOICES) + '"')
-    ws.add_data_validation(rule)
-    rule.add(choice.coordinate)
-    ws.merge_cells(start_row=pick, start_column=5, end_row=pick, end_column=PAPER_COLS)
-    hint = ws.cell(row=pick, column=5)
-    hint.value = PICK_HINT
-    hint.font = Font(size=9)
-    hint.alignment = _TOP
-    ws.row_dimensions[pick].height = 26
+    if full:
+        ws.merge_cells(start_row=pick, start_column=1, end_row=pick, end_column=3)
+        label = ws.cell(row=pick, column=1)
+        label.value = "지역 고르기 (회사 주소 기준) ▶"
+        label.font = Font(bold=True, size=10)
+        label.alignment = Alignment(horizontal="right", vertical="center")
+        choice = ws.cell(row=pick, column=4)
+        choice.value = ALL
+        choice.font = Font(bold=True, size=11)
+        choice.fill = PatternFill("solid", fgColor="FFFF00")
+        choice.border = _BOX
+        choice.alignment = Alignment(horizontal="center", vertical="center")
+        rule = DataValidation(type="list", formula1='"' + ",".join(REGION_CHOICES) + '"')
+        ws.add_data_validation(rule)
+        rule.add(choice.coordinate)
+        ws.merge_cells(start_row=pick, start_column=5, end_row=pick, end_column=PAPER_COLS)
+        hint = ws.cell(row=pick, column=5)
+        hint.value = PICK_HINT
+        hint.font = Font(size=9)
+        hint.alignment = _TOP
+        ws.row_dimensions[pick].height = 26
+    else:
+        banner(pick, REGION_SHEET_HINT.format(region=region), 20, bold=True, fill="FFFF00")
 
     head = PAPER_HEAD
-    heads = PAPER_LEFT + [name for name, _, _, _ in PAPER] + [SHOW]
+    heads = PAPER_LEFT + [name for name, _, _, _ in PAPER] + ([SHOW] if full else [])
     for i, name in enumerate(heads, 1):
         cell = calllist._head(ws, head, i, name, "7F6000" if i >= PAPER_COLS - 1 else "1F4E78")
         cell.border = _BOX
     ws.row_dimensions[head].height = 20
 
     listed = " ,".join(f'$B{{r}}="{name}"' for name in calllist.REGION_ORDER).replace(" ,", ",")
-    for r, lead in enumerate(chosen, head + 1):
+    for r, (number, lead) in enumerate(numbered, head + 1):
         values = calllist.shown(lead)
-        cells = [r - head, values["회사 지역"], paper_facts(values)] + [text for _, _, text, _ in PAPER]
+        cells = [number, values["회사 지역"], paper_facts(values)] + [text for _, _, text, _ in PAPER]
         for i, value in enumerate(cells, 1):
             cell = calllist._put(ws, r, i, value)
             cell.alignment = _TOP
             cell.border = _BOX
             cell.font = Font(size=9, bold=(i in (2, 3)))
+        ws.row_dimensions[r].height = PAPER_ROW_PT
+        if not full:
+            continue
         # 보기 칸: 지역 고르기 칸에서 고른 지역의 줄에만 O가 뜬다. 이 칸에 필터가 걸려 있다.
         show = ws.cell(row=r, column=PAPER_COLS)
         show.value = (
@@ -292,10 +327,10 @@ def _paper_sheet(ws, chosen):
         show.border = _BOX
         show.font = Font(size=8, color="808080")
         show.alignment = Alignment(horizontal="center", vertical="top")
-        ws.row_dimensions[r].height = PAPER_ROW_PT
-    # 머리글에 자동 필터를 걸고, 보기 칸은 O인 줄만 보이게 해 둔다(지역을 고른 뒤 '다시 적용'을 누르면 적용된다).
-    ws.auto_filter.ref = f"A{head}:{get_column_letter(PAPER_COLS)}{head + max(len(chosen), 1)}"
-    ws.auto_filter.add_filter_column(PAPER_COLS - 1, [SHOWN])
+    if full:
+        # 머리글에 자동 필터를 걸고, 보기 칸은 O인 줄만 보이게 해 둔다(지역을 고른 뒤 '다시 적용'을 누르면 적용된다).
+        ws.auto_filter.ref = f"A{head}:{get_column_letter(PAPER_COLS)}{head + max(len(chosen), 1)}"
+        ws.auto_filter.add_filter_column(PAPER_COLS - 1, [SHOWN])
 
     ws.page_setup.paperSize = 9  # A4
     ws.page_setup.orientation = "landscape"
@@ -544,11 +579,165 @@ def region_formulas(top, last):
     return lines
 
 
+GUIDE_TITLE = "직직직 통화 목록 · 시작하기"
+GUIDE_LEAD = (
+    "처음이면 이 시트만 읽으면 된다. 매크로도 설정도 없다. 밑줄 친 파란 글자를 누르면 그 시트로 간다."
+)
+# (순서 이름, 할 일, 바로 갈 시트 이름 또는 None)
+GUIDE_STEPS = [
+    ("② 인쇄한다", "지역 시트를 연 채로 Ctrl+P를 누르고 [인쇄]를 누른다. A4 가로에 맞춰져 있어서 설정을 바꾸지 않는다.", None),
+    ("③ 전화한다", "종이 맨 위의 통화 문장을 읽으며 전화하고 □에 체크한다. ★ 칸은 꼭 묻고, 맨 오른쪽 칸은 여유가 있을 때만 묻는다.", None),
+    ("④ 옮겨 적는다", "컨택이 된 줄만, 종이와 번호가 같은 줄에 옮겨 적는다. 주황색 칸만 적는다. 부재·거절이면 통화 결과와 통화일만 적는다.", POST_SHEET),
+    ("⑤ 확인 문자", "'확인 문자 문안' 칸의 글을 복사해 담당자에게 문자를 보내고, \"동의합니다\" 답을 받은 날을 적는다.", POST_SHEET),
+    ("⑥ 올린다", f"'{GO}' 칸에 '{GO}'이 뜬 줄만 올린다. 다른 글이 보이면 그 글이 막힌 이유다.", POST_SHEET),
+    ("⑦ 결과를 본다", "전화한 곳, 컨택 성공, 올린 곳을 주마다, 지역마다 저절로 센다.", SUMMARY_SHEET),
+]
+# (칸 색, 뜻)
+GUIDE_COLORS = [
+    ("FDF2E9", "주황색 칸: 사람이 적는 칸"),
+    ("E2EFDA", "연두색 칸: 저절로 계산되는 칸 (그냥 둔다)"),
+    ("EDEDED", "회색 칸: 계산용 (건드리지 않는다)"),
+    ("FFFF00", "노란색 칸: 목록에서 고르는 칸"),
+]
+
+
+def _guide_sheet(ws, total, counts):
+    """맨 앞 시트. 엑셀을 처음 여는 사람이 이 시트만 보고 따라 할 수 있게 순서와 바로 가기를 둔다."""
+    ws.sheet_properties.tabColor = "C00000"
+    ws.sheet_view.showGridLines = False
+    for letter, width in zip("ABCDE", (2, 18, 12, 30, 62)):
+        ws.column_dimensions[letter].width = width
+    side = Side(style="thin", color="BFBFBF")
+    box = Border(left=side, right=side, top=side, bottom=side)
+    middle = Alignment(vertical="center", wrap_text=True)
+    center = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    def wide(row, text, height, size=10, bold=False, color="000000", fill=None):
+        ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=5)
+        cell = ws.cell(row=row, column=2)
+        cell.value = text
+        cell.font = Font(size=size, bold=bold, color=color)
+        cell.alignment = middle
+        if fill:
+            cell.fill = PatternFill("solid", fgColor=fill)
+        ws.row_dimensions[row].height = height
+        return cell
+
+    def link(cell, sheet, text):
+        cell.value = text
+        cell.hyperlink = Hyperlink(ref=cell.coordinate, location=f"'{sheet}'!A1", display=text)
+        cell.font = Font(size=11, bold=True, color="0563C1", underline="single")
+
+    def put(row, col, value, fill=None, bold=False, align=middle, size=10):
+        cell = ws.cell(row=row, column=col)
+        cell.value = value
+        cell.font = Font(size=size, bold=bold)
+        cell.alignment = align
+        cell.border = box
+        if fill:
+            cell.fill = PatternFill("solid", fgColor=fill)
+        return cell
+
+    wide(1, GUIDE_TITLE, 46, size=20, bold=True, color="FFFFFF", fill="1F4E78")
+    wide(2, GUIDE_LEAD, 30, size=11, fill="DDEBF7")
+
+    wide(4, "① 전화할 지역의 시트를 연다 (회사 주소 기준, 경남부터)", 26, size=13, bold=True, fill="FCE4D6")
+    for col, name in enumerate(["회사 지역", "업체 수", "인쇄용 시트 (누르면 열린다)", "설명"], 2):
+        calllist._head(ws, 5, col, name).border = box
+    ws.row_dimensions[5].height = 22
+    row = 6
+    for name, count in counts.items():
+        home = name == calllist.HOME
+        put(row, 2, name, fill="FFF2CC" if home else None, bold=True, align=center, size=12)
+        put(row, 3, count, align=center, size=12, bold=home)
+        target = put(row, 4, "이번 주에는 없다", align=center)
+        if count:
+            link(target, region_sheet(name), f"{region_sheet(name)} 열기 ▶")
+        if home:
+            note = "가장 먼저 전화한다."
+        elif name == calllist.REGION_OTHER:
+            note = f"위 여섯 지역이 아닌 곳과 회사 지역이 '{calllist.UNKNOWN}'인 곳."
+        else:
+            note = ""
+        put(row, 5, note)
+        ws.row_dimensions[row].height = 24
+        row += 1
+    put(row, 2, ALL, bold=True, align=center, size=12)
+    put(row, 3, total, bold=True, align=center, size=12)
+    link(put(row, 4, "", align=center), PRINT_SHEET, f"{PRINT_SHEET} 열기 ▶")
+    put(row, 5, "모든 지역이 한 시트에 있다. 한 번에 다 인쇄할 때 쓴다.")
+    ws.row_dimensions[row].height = 24
+
+    row += 2
+    wide(row, "②~⑦ 그다음에 할 일", 26, size=13, bold=True, fill="FCE4D6")
+    row += 1
+    for name, text, sheet in GUIDE_STEPS:
+        put(row, 2, name, fill="DDEBF7", bold=True, align=center, size=12)
+        ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=4)
+        target = put(row, 3, "", align=center)
+        ws.cell(row=row, column=4).border = box
+        if sheet:
+            link(target, sheet, f"{sheet} 열기 ▶")
+        put(row, 5, text)
+        ws.row_dimensions[row].height = 40
+        row += 1
+
+    row += 1
+    wide(row, "칸의 색", 26, size=13, bold=True, fill="FCE4D6")
+    row += 1
+    for color, text in GUIDE_COLORS:
+        put(row, 2, "", fill=color)
+        ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=5)
+        put(row, 3, text)
+        ws.row_dimensions[row].height = 20
+        row += 1
+
+    row += 1
+    wide(row, "꼭 지킬 것", 26, size=13, bold=True, fill="FCE4D6")
+    for text in (
+        KEEP,
+        "통화에서 업체가 직접 말한 값만 적는다. 미리 인쇄된 '추정' 값을 그대로 옮겨 적지 않는다.",
+        "담당자 이름·번호를 적은 엑셀은 GitHub에 올리지 않는다.",
+        "이 엑셀은 매주 월요일 아침에 새로 만들어진다. 지난주에 적은 것은 넘어오지 않으므로 지난주 파일을 따로 보관한다.",
+    ):
+        row += 1
+        wide(row, "· " + text, 32)
+    row += 1
+    ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=5)
+    link(ws.cell(row=row, column=2), calllist.NOTES_SHEET, f"더 자세한 설명은 '{calllist.NOTES_SHEET}' 시트 ▶")
+    ws.row_dimensions[row].height = 24
+
+    ws.page_setup.paperSize = 9  # A4
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 1
+    ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+
+
 def add_sheets(wb, chosen):
-    """엑셀에 통화용 시트 3장을 더한다. 돌려주는 것: 출력 양식의 머리글 줄 번호."""
+    """엑셀에 통화용 시트들을 더하고 앞쪽에 세운다. 돌려주는 것: 출력 양식의 머리글 줄 번호.
+
+    시트 순서: 시작하기 → 지역별 인쇄 시트 → 통화용(출력) → 공고 올리기 → 요약 → 그 밖의 시트.
+    """
+    before = list(wb.worksheets)
+    counts = region_counts(chosen)
+    guide = wb.create_sheet(GUIDE_SHEET)
+    _guide_sheet(guide, len(chosen), counts)
+    for name, count in counts.items():
+        if count:
+            _paper_sheet(wb.create_sheet(region_sheet(name)), chosen, region=name)
     head = _paper_sheet(wb.create_sheet(PRINT_SHEET), chosen)
-    _post_sheet(wb.create_sheet(POST_SHEET), chosen)
-    _summary_sheet(wb.create_sheet(SUMMARY_SHEET), len(chosen))
+    post = wb.create_sheet(POST_SHEET)
+    post.sheet_properties.tabColor = "7030A0"
+    _post_sheet(post, chosen)
+    summary = wb.create_sheet(SUMMARY_SHEET)
+    summary.sheet_properties.tabColor = "0B5394"
+    _summary_sheet(summary, len(chosen))
+    # 새로 만든 시트를 앞에 세우고, 파일을 열면 '시작하기'가 먼저 보이게 한다.
+    wb._sheets = [ws for ws in wb._sheets if ws not in before] + before
+    wb.active = 0
+    for ws in wb.worksheets:
+        ws.sheet_view.tabSelected = ws is guide
     return head
 
 
@@ -565,7 +754,9 @@ def notes():
         f"6. '{GO}' 칸에 '{GO}'이 뜬 줄만 올린다. 다른 글이 보이면 그 글이 막힌 이유다. 올릴 때는 '외부 공고 원문'을 관리자 웹의 외부 공고에 붙이거나, 기업 웹 등록 창에 값을 넣는다.",
         "7. 올린 뒤에는 올린 곳, 올린 날, 마지막 확인한 날, 다시 확인할 날, 업체가 말한 전화 온 횟수와 실제 나온 사람 수를 적는다. 다시 확인할 날이 지난 줄은 붉게 칠해지고 '다시 확인' 칸에 글이 뜬다.",
         f"8. '{SUMMARY_SHEET}' 시트가 전화한 곳, 받은 곳, 컨택 성공, 공고로 올린 곳, 전화가 왔다고 답한 곳을 주 단위로 센다. 그 아래 표는 회사 지역마다 업체 수, 전화한 곳, 컨택 성공, 공고로 올린 곳을 센다.",
-        f"지역만 골라 인쇄하기: '{PRINT_SHEET}' 시트 위쪽의 노란 '지역 고르기' 칸에서 지역을 고르고 데이터 > 다시 적용(Ctrl+Alt+L)을 누른다. '{SHOW}' 칸에 {SHOWN}가 뜬 줄만 남고, 그대로 인쇄하면 그 지역만 인쇄된다. 다시 다 보려면 '{ALL}'를 고르고 다시 적용을 누른다.",
+        f"처음 쓰는 사람은 맨 앞의 '{GUIDE_SHEET}' 시트부터 본다. 지역마다 업체 수와 그 지역의 인쇄용 시트로 가는 바로 가기가 있다. 매크로는 쓰지 않는다(내려받은 엑셀의 매크로는 엑셀이 막기 때문이다).",
+        f"지역별 인쇄: '{region_sheet(calllist.HOME)}'처럼 지역 이름이 붙은 시트에는 회사가 그 지역에 있는 업체만 들어 있다. 고르거나 누를 것 없이 그 시트를 열고 인쇄한다. 번호는 어느 시트에서나 '{POST_SHEET}'의 순위와 같다. 업체가 없는 지역은 시트가 없다.",
+        f"한 시트에서 골라 인쇄하기: '{PRINT_SHEET}' 시트 위쪽의 노란 '지역 고르기' 칸에서 지역을 고르고 데이터 > 다시 적용(Ctrl+Alt+L)을 누른다. '{SHOW}' 칸에 {SHOWN}가 뜬 줄만 남고, 그대로 인쇄하면 그 지역만 인쇄된다. 다시 다 보려면 '{ALL}'를 고르고 다시 적용을 누른다.",
         KEEP,
         "통화 칸과 담당자 칸을 채운 엑셀은 GitHub에 올리지 않는다.",
         f"'{POST_SHEET}'의 최저임금 점검은 작업 시작일의 연도와 근무시간(휴게 제외, 8시간 초과분 1.5배)으로 계산한다. 야간 근무 가산은 계산하지 않으므로 06시 전이나 22시 뒤가 끼면 사람이 따로 본다.",

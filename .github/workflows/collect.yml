@@ -26,7 +26,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45 # 회사 주소를 1,000곳까지 확인하므로 처음 돌릴 때 오래 걸린다
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

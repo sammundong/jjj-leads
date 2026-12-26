@@ -93,7 +93,11 @@ def test_write_puts_everything_on_one_sheet(tmp_path):
     assert not (tmp_path / "images_2026-12-14.zip").exists()
 
     wb = load_workbook(tmp_path / "call_list_2026-12-14.xlsx")
-    main, full, notes, trades, gallery = wb.worksheets[:5]
+    main, trades, gallery = wb[calllist.SHEET_TITLE], wb[calllist.TRADE_SHEET], wb[calllist.GALLERY_SHEET]
+    full, notes = wb[calllist.FULL_SHEET], wb[calllist.NOTES_SHEET]
+    assert wb.sheetnames[-5:] == [
+        calllist.SHEET_TITLE, calllist.FULL_SHEET, calllist.NOTES_SHEET, calllist.TRADE_SHEET, calllist.GALLERY_SHEET,
+    ]
     assert main.title == calllist.SHEET_TITLE
     assert main["A1"].value == calllist.AUTO
     assert trades.title == calllist.TRADE_SHEET and trades["A2"].value == "보통인부"
@@ -203,6 +207,13 @@ def test_region_first_puts_gyeongnam_on_top():
     got = [row["_표시"]["현장명"] for row in calllist.region_first(rows)]
     assert got == ["2", "6", "4", "3", "9", "7", "8", "1", "0", "11", "10", "5"]
     assert "경남" in "\n".join(calllist.notes())
+
+
+def test_lookup_first_asks_home_region_contracts_first():
+    """회사 주소는 발주·수요기관이 경남인 계약부터 묻는다. 같은 순위 안에서는 받은 순서 그대로다."""
+    leads = [{"지역": sido, "현장명": str(i)} for i, sido in enumerate(["서울", "부산", "", "경남", "전북", "경남", "울산"])]
+    assert [x["현장명"] for x in calllist.lookup_first(leads)] == ["3", "5", "1", "6", "4", "0", "2"]
+    assert config.CORP_LOOKUP_MAX > config.SHEET_MAX
 
 
 def test_region_columns_are_never_blank():
