@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+# 업체가 준 실제 현장 사진(순위.jpg). GitHub에 올리지 않는다.
+site_photos/
