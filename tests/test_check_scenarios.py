@@ -149,6 +149,29 @@ def test_formula_cells_fill_the_form(results):
     assert photo["추가 사항"].endswith("휴게 60분")
 
 
+def test_external_post_text(results):
+    """외부 공고 원문: 통과한 줄에는 세부 내용이 모두 이어져 나오고, 막힌 줄은 비어 있다."""
+    lead = _lead(0, TODAY - timedelta(days=30), TODAY + timedelta(days=300))
+    assert results[0][calllist.EXT_TEXT] == (
+        "회사: 가상건설 주식회사 (사업자등록번호 1234567891) / 현장: 가상 현장 0 / 공고 제목: 철근 조립"
+        f" / 직종: 철근공 / 모집 인원: 3명 / 근무지: 부산광역시 사하구 가상로 1 / 작업일: {WORK}"
+        " / 근무시간: 07:00~16:00, 휴게 60분 / 임금: 일급 150,000원 / 임금 지급: 일급 / 채용 유형: 개인"
+        f" / 작업 내용: 철근 조립, 안전화 지참 / 공사: {calllist.project_note(lead)}"
+        f" / 공사 기간: {lead['착공일']}~{lead['준공일']} / 문의: 가상담당 0510000000"
+    )
+    for row, (change, want) in zip(results, CASES):
+        text = row[calllist.EXT_TEXT] or ""
+        assert "\n" not in text
+        if want in calllist.EXT_PASS:
+            assert text.startswith("회사: 가상건설 주식회사"), change
+        else:
+            assert text == "", change
+    monthly = next(r for r, (c, _) in zip(results, CASES) if c.get("임금 지급일시") == "월급")
+    assert f"임금 지급: 월급, 지급 기준일 {TODAY + timedelta(days=30)}" in monthly[calllist.EXT_TEXT]
+    team = next(r for r, (c, _) in zip(results, CASES) if c.get("타 팀 합류 허용") == "불허")
+    assert "채용 유형: 팀, 타 팀 합류 불허" in team[calllist.EXT_TEXT]
+
+
 def test_no_formula_errors(results):
     for row in results:
         for name, value in row.items():
