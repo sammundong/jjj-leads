@@ -184,13 +184,47 @@ def test_check_formula_blocks_in_order(tmp_path):
 
 
 def test_region_first_puts_gyeongnam_on_top():
-    """경남 → 부산 → 울산 → 그 밖의 순서로 모으고, 같은 지역 안에서는 원래 순서를 지킨다."""
-    places = ["전북(추정)", "부산광역시 사하구", "경상남도 양산시", "서울(추정)", "울산광역시 남구", "경남(추정)", ""]
-    rows = [{"_표시": {"근무 위치": place, "현장명": str(i)}} for i, place in enumerate(places)]
+    """회사 주소 기준 경남 → 부산 → 울산 → 경북 → 전남 → 전북 → 그 밖. 지역 안에서는 시·군·구끼리 묶는다."""
+    homes = [
+        "서울특별시 마포구 가상로 1",        # 0 그 밖
+        "전북특별자치도 전주시 덕진구 가상로 2",  # 1 전북
+        "경상남도 진주시 가상로 3",          # 2 경남 진주시
+        "부산광역시 사하구 가상로 4",        # 3 부산
+        "경남 창원시 성산구 가상로 5",        # 4 경남 창원시
+        "",                              # 5 확인 필요
+        "경상남도 진주시 가상로 6",          # 6 경남 진주시(2번과 묶인다)
+        "경상북도 포항시 남구 가상로 7",      # 7 경북
+        "전라남도 여수시 가상로 8",          # 8 전남
+        "울산광역시 남구 가상로 9",          # 9 울산
+        "경기도 수원시 가상로 10",          # 10 그 밖
+        "서울특별시 강남구 가상로 11",       # 11 그 밖(서울끼리 묶인다)
+    ]
+    rows = [{"_표시": {"회사 주소": home, "근무 위치": "", "현장명": str(i)}} for i, home in enumerate(homes)]
     got = [row["_표시"]["현장명"] for row in calllist.region_first(rows)]
-    assert got == ["2", "5", "1", "4", "0", "3", "6"]
-    assert calllist.place_rank("경남 밀양시") == 0 and calllist.place_rank(None) == 3
+    assert got == ["2", "6", "4", "3", "9", "7", "8", "1", "0", "11", "10", "5"]
     assert "경남" in "\n".join(calllist.notes())
+
+
+def test_region_columns_are_never_blank():
+    """지역 칸은 주소에서 뽑고, 뽑지 못하면 '확인 필요'라고 적는다."""
+    cols = calllist.region_cols
+    assert cols("경상남도 진주시 진주대로 1", "부산광역시 사하구") == {
+        "회사 지역": "경남", "회사 시·군·구": "진주시", "현장 지역": "부산", "현장 시·군·구": "사하구",
+        "회사·현장": calllist.REL_OUT,
+    }
+    got = cols("서울특별시 마포구 월드컵북로 1", "경남(추정)")
+    assert got["회사 지역"] == "서울" and got["회사 시·군·구"] == "마포구"
+    assert got["현장 지역"] == "경남" and got["현장 시·군·구"] == calllist.GUESSED
+    assert got["회사·현장"] == calllist.REL_IN
+    assert cols("경남 창원시 성산구 1", "경상남도 양산시")["회사·현장"] == calllist.REL_BOTH
+    assert cols("전북특별자치도 전주시 덕진구 1", "전라남도 여수시")["회사·현장"] == calllist.REL_NONE
+    assert cols("세종특별자치시 한누리대로 1", "세종(추정)")["회사 시·군·구"] == "세종시"
+    assert cols("(51234) 경상남도 김해시 가상로 1", "경상남도")["회사 지역"] == "경남"
+    assert cols("경상남도", "어딘가 일원")["현장 지역"] == calllist.UNKNOWN
+    assert set(cols("", None).values()) == {calllist.UNKNOWN}
+    assert set(calllist.REGION_COLS) <= set(calllist.SHEET_NAMES)
+    assert calllist.region_group("경북") == "경북" and calllist.region_group("서울") == "기타"
+    assert calllist.region_group(calllist.UNKNOWN) == "기타"
 
 
 def test_extra_note_has_no_line_break():

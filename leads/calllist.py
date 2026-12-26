@@ -132,6 +132,12 @@ SHEET_COLS = [
     ("기업 전화번호", "기업전화", 16, AUTO),
     ("회사 주소", "회사주소", 34, AUTO),
     ("홈페이지", "홈페이지", 24, AUTO),
+    # 지역 칸은 회사 주소와 근무 위치에서 뽑는다. 뽑지 못하면 '확인 필요'다.
+    ("회사 지역", "지역계산", 9, AUTO),
+    ("회사 시·군·구", "지역계산", 12, AUTO),
+    ("현장 지역", "지역계산", 9, AUTO),
+    ("현장 시·군·구", "지역계산", 14, AUTO),
+    ("회사·현장", "지역계산", 20, AUTO),
     ("통화 상태", None, 11, CALL),
     ("통화일", None, 12, CALL),
     ("업체 확인", None, 11, CALL),
@@ -225,7 +231,7 @@ REQUIRED_COLS = [
     "세부 직종", "모집 인원", "일급(원)", "채용 유형", "작업일", "임금 지급일시",
     "담당자 이름", "담당자 전화번호",
 ]
-_PROGRAM_KEYS = {"순위", "출처", "그림", "이미지파일", "이미지종류", FORMULA}
+_PROGRAM_KEYS = {"순위", "출처", "그림", "이미지파일", "이미지종류", "지역계산", FORMULA}
 
 # 참고 시트('전체'): (열 이름, 리드 키, 너비)
 FIELDS = [
@@ -277,23 +283,96 @@ def candidates(leads, today):
     return select.score(in_range, today=today)
 
 
-# 엑셀에서 먼저 보여 줄 지역(2026-12-26 사용자 결정: 경남권부터 정리한다). 앞에 있을수록 위에 온다.
-REGION_FIRST = [("경남", "경상남도"), ("부산",), ("울산",)]
-REGION_FIRST_NAME = "경남 → 부산 → 울산 → 그 밖의 지역"
+# 엑셀 줄의 순서(2026-12-26 사용자 결정): 회사 주소(본사)의 시·도가 이 순서대로 앞에 온다. 여기 없는 곳은 그 뒤다.
+REGION_ORDER = ["경남", "부산", "울산", "경북", "전남", "전북"]
+REGION_OTHER = "기타"
+REGION_FIRST_NAME = "회사 주소 기준 " + " → ".join(REGION_ORDER) + " → 그 밖의 지역"
+UNKNOWN = "확인 필요"
+GUESSED = "확인 필요(시·도는 추정)"
+HOME = REGION_ORDER[0]
+REGION_COLS = ["회사 지역", "회사 시·군·구", "현장 지역", "현장 시·군·구", "회사·현장"]
+REL_BOTH = f"회사·현장 모두 {HOME}"
+REL_OUT = f"{HOME} 회사 · 타지역 현장"
+REL_IN = f"타지역 회사 · {HOME} 현장"
+REL_NONE = "그 밖"
+# 주소의 첫머리에 나오는 시·도 이름을 짧은 이름으로 바꾼다.
+_SIDO = {
+    "서울": ("서울특별시", "서울시", "서울"), "부산": ("부산광역시", "부산시", "부산"),
+    "대구": ("대구광역시", "대구시", "대구"), "인천": ("인천광역시", "인천시", "인천"),
+    "광주": ("광주광역시", "광주시", "광주"), "대전": ("대전광역시", "대전시", "대전"),
+    "울산": ("울산광역시", "울산시", "울산"), "세종": ("세종특별자치시", "세종시", "세종"),
+    "경기": ("경기도", "경기"), "강원": ("강원특별자치도", "강원도", "강원"),
+    "충북": ("충청북도", "충북"), "충남": ("충청남도", "충남"),
+    "전북": ("전북특별자치도", "전라북도", "전북"), "전남": ("전라남도", "전남"),
+    "경북": ("경상북도", "경북"), "경남": ("경상남도", "경남"),
+    "제주": ("제주특별자치도", "제주도", "제주"),
+}
+_SIDO_OF = {alias: short for short, aliases in _SIDO.items() for alias in aliases}
 
 
-def place_rank(place):
-    """근무 위치 글자가 먼저 보여 줄 지역이면 그 순서(0부터), 아니면 맨 뒤 순서를 돌려준다."""
-    text = str(place or "")
-    for i, words in enumerate(REGION_FIRST):
-        if any(word in text for word in words):
-            return i
-    return len(REGION_FIRST)
+def split_region(address):
+    """주소 글자에서 (시·도, 시·군·구)를 뽑는다. 뽑지 못한 쪽은 '확인 필요'다. 빈칸으로 두지 않는다.
+
+    '경남(추정)'처럼 짐작한 값은 시·도만 쓰고 시·군·구에는 추정이라고 적는다.
+    """
+    text = str(address or "").replace(",", " ").replace("(추정)", " (추정) ")
+    guessed = "(추정)" in text
+    tokens = [t for t in text.split() if t != "(추정)"]
+    for i, token in enumerate(tokens[:3]):
+        sido = _SIDO_OF.get(token)
+        if sido is None:
+            continue
+        if sido == "세종":
+            return sido, "세종시"
+        city = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if len(city) >= 2 and city[-1] in "시군구":
+            return sido, city
+        return sido, GUESSED if guessed else UNKNOWN
+    return UNKNOWN, UNKNOWN
+
+
+def region_cols(company_address, site_place):
+    """지역 칸 5개의 값. 회사는 본사 주소, 현장은 근무 위치에서 뽑는다."""
+    c_sido, c_city = split_region(company_address)
+    s_sido, s_city = split_region(site_place)
+    if UNKNOWN in (c_sido, s_sido):
+        relation = UNKNOWN
+    elif c_sido == HOME and s_sido == HOME:
+        relation = REL_BOTH
+    elif c_sido == HOME:
+        relation = REL_OUT
+    elif s_sido == HOME:
+        relation = REL_IN
+    else:
+        relation = REL_NONE
+    return dict(zip(REGION_COLS, [c_sido, c_city, s_sido, s_city, relation]))
+
+
+def region_group(sido):
+    """지역을 고르는 선택 칸의 이름: 순서에 있는 시·도는 그대로, 나머지는 '기타'."""
+    return sido if sido in REGION_ORDER else REGION_OTHER
 
 
 def region_first(leads):
-    """경남권 현장을 앞으로 모은다. 같은 지역 안에서는 원래 순서(점수순)를 지킨다."""
-    return sorted(leads, key=lambda lead: place_rank(shown(lead).get("근무 위치")))
+    """회사 주소의 시·도 순서(REGION_ORDER)로 줄을 세우고, 같은 지역 안에서는 시·군·구끼리 묶는다.
+
+    같은 시·군·구 안에서는 원래 순서(점수순)를 지킨다. 시·군·구 묶음끼리는 가장 앞에 있던 줄의 순서를 따른다.
+    회사 지역을 뽑지 못한 줄은 맨 뒤로 간다.
+    """
+    keyed, first_seen = [], {}
+    for i, lead in enumerate(leads):
+        values = shown(lead)
+        sido, city = values["회사 지역"], values["회사 시·군·구"]
+        if sido == UNKNOWN:
+            rank = len(REGION_ORDER) + 1
+        elif sido in REGION_ORDER:
+            rank = REGION_ORDER.index(sido)
+        else:
+            rank = len(REGION_ORDER)
+        group = (rank, sido, city)
+        first_seen.setdefault(group, i)
+        keyed.append(((rank, first_seen.setdefault((rank, sido), i), city == UNKNOWN, first_seen[group], i), lead))
+    return [lead for _, lead in sorted(keyed, key=lambda pair: pair[0])]
 
 
 def jjj_trades(text):
@@ -532,13 +611,15 @@ def shown(lead):
     리드에 "_표시"가 있으면(이미 만든 엑셀에서 옮겨 온 줄) 그 값을 그대로 쓴다.
     """
     if "_표시" in lead:
-        return lead["_표시"]
-    out = {}
-    for name, key, _, _ in SHEET_COLS:
-        if key is None or key in _PROGRAM_KEYS:
-            continue
-        out[name] = _to_date(lead.get(key, "")) if key in DATE_KEYS else _value(lead, key)
-    out["출처"] = lead.get("출처") or ""
+        out = dict(lead["_표시"])
+    else:
+        out = {}
+        for name, key, _, _ in SHEET_COLS:
+            if key is None or key in _PROGRAM_KEYS:
+                continue
+            out[name] = _to_date(lead.get(key, "")) if key in DATE_KEYS else _value(lead, key)
+        out["출처"] = lead.get("출처") or ""
+    out.update(region_cols(out.get("회사 주소"), out.get("근무 위치")))
     return out
 
 
@@ -830,7 +911,10 @@ def notes():
         f"'등록 점검' 칸이 '{READY}'인 줄만 직직직에 올린다. 다른 글이 보이면 그 글이 막힌 이유다. 위에서부터 처음 걸린 이유 하나만 보인다.",
         "주황색 칸이 많이 비어 있는 것은 오류가 아니다. 인원, 일급, 작업일, 근무시간, 주소는 공공데이터에 없어서 프로그램이 채우지 않는다.",
         f"남긴 현장: {scope_name()}, {low:g}억~{high:g}억 원, 아직 준공하지 않았고 일용 인력이 드는 공사.",
-        f"줄의 순서: {REGION_FIRST_NAME}. 같은 지역 안에서는 점수가 높은 현장이 위에 온다. 통화용(출력)과 공고 올리기 시트도 같은 순서다.",
+        f"줄의 순서: {REGION_FIRST_NAME}. 같은 지역 안에서는 회사의 시·군·구끼리 묶고, 그 안에서는 점수가 높은 현장이 위에 온다. 통화용(출력)과 공고 올리기 시트도 같은 순서다.",
+        f"지역 칸: '회사 지역'·'회사 시·군·구'는 회사 주소(본사)에서, '현장 지역'·'현장 시·군·구'는 근무 위치에서 뽑는다. 뽑지 못하면 '{UNKNOWN}'이라고 적는다. 근무 위치가 짐작한 값이면 현장 시·군·구에 '{GUESSED}'이라고 적는다.",
+        f"'회사·현장' 칸: '{REL_BOTH}', '{REL_OUT}'(회사는 {HOME}인데 현장은 다른 지역), '{REL_IN}'(회사는 다른 지역인데 현장이 {HOME}), '{REL_NONE}', '{UNKNOWN}'. 기능공이 일하러 가는 곳은 현장이므로 공고의 근무 위치에는 통화에서 들은 현장 주소를 쓴다. 회사 주소를 쓰지 않는다.",
+        "지역별로 걸러 보기: 머리글의 필터 단추(▼)에서 '회사 지역'이나 '현장 지역'을 고른다. 통화용(출력) 시트는 위쪽의 '지역 고르기' 칸에서 지역을 고른 뒤 데이터 > 다시 적용(Ctrl+Alt+L)을 누르면 그 지역만 보이고, 그대로 인쇄하면 그 지역만 인쇄된다.",
         "이 엑셀은 매주 월요일 아침에 새로 만들어진다. 지난주 엑셀에 적은 통화 기록은 새 엑셀로 넘어오지 않으므로 지난주 파일을 따로 보관한다.",
         "뺀 계약: 준공일이 지난 것, 이름에 " + "·".join(config.NO_LABOR_WORDS) + "이 들어간 것. 빠진 계약은 '전체(참고)' 시트에 있다.",
         "맨 오른쪽 회색 '계산용' 칸은 점검 수식이 쓰는 칸이다. 고치지 않는다.",

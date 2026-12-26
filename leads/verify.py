@@ -97,17 +97,26 @@ def check(stamp):
     picture_col = headers.index("현장 이미지")
     with_picture = {img.anchor._from.row + 1 for img in ws._images if img.anchor._from.col == picture_col}
     blank_cols = set(calllist.FORM_COLS) - set(calllist.HUMAN_DEFAULTS)
-    kinds = {}
+    kinds, regions = {}, {}
     for r, row in enumerate(rows, 3):
         if r not in with_picture:
             problems.append(f"{r}행: 그림 없음")
         if row["이미지 파일"].value not in names:
             problems.append(f"{r}행: 이미지 파일 {row['이미지 파일'].value!r}이 zip에 없다")
         kinds[row["이미지 종류"].value] = kinds.get(row["이미지 종류"].value, 0) + 1
+        empty = [name for name in calllist.REGION_COLS if row[name].value in (None, "")]
+        if empty:
+            problems.append(f"{r}행: 지역 칸이 비어 있다 {empty}")
+        regions[row["회사 지역"].value] = regions.get(row["회사 지역"].value, 0) + 1
         filled = [name for name in blank_cols if row[name].value is not None]
         if filled:
             problems.append(f"{r}행: 통화 칸에 값이 있다 {filled}")
     print(f"그림이 든 줄 {len(with_picture)}, 이미지 종류 {kinds}")
+    print(f"회사 지역별 줄 수(위에서부터): {regions}")
+    order = [calllist.REGION_ORDER.index(v) if v in calllist.REGION_ORDER else len(calllist.REGION_ORDER) + (v == calllist.UNKNOWN)
+             for v in (row["회사 지역"].value for row in rows)]
+    if order != sorted(order):
+        problems.append("줄이 회사 지역 순서로 서 있지 않다")
     if set(kinds) != {site_images.AI}:
         problems.append(f"이미지 종류가 모두 '{site_images.AI}'가 아니다: {kinds}")
 
@@ -173,10 +182,10 @@ def capture(stamp):
         ("2_images", calllist.SHEET_TITLE, f"{col('프로젝트명')}1:{col('모집 인원')}8"),
         ("3_check", calllist.SHEET_TITLE, f"{col('일급(원)')}1:{col('출처')}8"),
         ("4_gallery", calllist.GALLERY_SHEET, "A1:E13"),
-        ("6_callsheet", callsheet.PRINT_SHEET, f"A1:{get_column_letter(callsheet.PAPER_COLS)}{len(callsheet.SCRIPT) + 10}"),
+        ("6_callsheet", callsheet.PRINT_SHEET, f"A1:{get_column_letter(callsheet.PAPER_COLS)}{callsheet.PAPER_HEAD + 4}"),
         ("7_post", callsheet.POST_SHEET, f"A1:{callsheet._col('통화 가능 시간')}8"),
         ("8_post_track", callsheet.POST_SHEET, f"{callsheet._col('확인 문자 문안')}1:{callsheet._col('다시 확인')}8"),
-        ("9_summary", callsheet.SUMMARY_SHEET, "A1:G13"),
+        ("9_summary", callsheet.SUMMARY_SHEET, "A1:G31"),
     ]
     made = []
     with tempfile.TemporaryDirectory() as tmp:
