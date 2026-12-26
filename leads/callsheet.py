@@ -198,7 +198,6 @@ def paper_facts(values):
 
 def _paper_sheet(ws, chosen):
     """A4 가로. 맨 위에 통화 문장, 그 아래 업체 한 곳이 한 줄. 머리글은 쪽마다 다시 인쇄된다."""
-    last_col = get_column_letter(PAPER_COLS)
     widths = [4, 30] + [width for _, width, _, _ in PAPER]
     for i, width in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
@@ -245,7 +244,7 @@ def _paper_sheet(ws, chosen):
     ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
     ws.page_margins = PageMargins(left=0.3, right=0.3, top=0.35, bottom=0.5)
     ws.print_title_rows = f"{head}:{head}"
-    ws.print_area = f"A1:{last_col}{head + len(chosen)}"
+    # 인쇄 영역은 정하지 않는다. 정해 두면 LibreOffice가 숨긴 시트인데도 이 시트를 인쇄해 캡처가 바뀐다.
     ws.oddFooter.center.text = "담당자 이름·번호가 적힌 종이: 잠가서 보관, 옮겨 적은 뒤 파쇄 · &P / &N"
     ws.freeze_panes = ws.cell(row=head + 1, column=1)
     return head
