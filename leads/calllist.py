@@ -277,6 +277,25 @@ def candidates(leads, today):
     return select.score(in_range, today=today)
 
 
+# 엑셀에서 먼저 보여 줄 지역(2026-12-26 사용자 결정: 경남권부터 정리한다). 앞에 있을수록 위에 온다.
+REGION_FIRST = [("경남", "경상남도"), ("부산",), ("울산",)]
+REGION_FIRST_NAME = "경남 → 부산 → 울산 → 그 밖의 지역"
+
+
+def place_rank(place):
+    """근무 위치 글자가 먼저 보여 줄 지역이면 그 순서(0부터), 아니면 맨 뒤 순서를 돌려준다."""
+    text = str(place or "")
+    for i, words in enumerate(REGION_FIRST):
+        if any(word in text for word in words):
+            return i
+    return len(REGION_FIRST)
+
+
+def region_first(leads):
+    """경남권 현장을 앞으로 모은다. 같은 지역 안에서는 원래 순서(점수순)를 지킨다."""
+    return sorted(leads, key=lambda lead: place_rank(shown(lead).get("근무 위치")))
+
+
 def jjj_trades(text):
     """짐작한 직종(쉼표로 이은 글)을 직직직 세부 직종 이름으로 바꾼다. 목록에 없는 이름은 뺀다."""
     out = []
@@ -811,6 +830,8 @@ def notes():
         f"'등록 점검' 칸이 '{READY}'인 줄만 직직직에 올린다. 다른 글이 보이면 그 글이 막힌 이유다. 위에서부터 처음 걸린 이유 하나만 보인다.",
         "주황색 칸이 많이 비어 있는 것은 오류가 아니다. 인원, 일급, 작업일, 근무시간, 주소는 공공데이터에 없어서 프로그램이 채우지 않는다.",
         f"남긴 현장: {scope_name()}, {low:g}억~{high:g}억 원, 아직 준공하지 않았고 일용 인력이 드는 공사.",
+        f"줄의 순서: {REGION_FIRST_NAME}. 같은 지역 안에서는 점수가 높은 현장이 위에 온다. 통화용(출력)과 공고 올리기 시트도 같은 순서다.",
+        "이 엑셀은 매주 월요일 아침에 새로 만들어진다. 지난주 엑셀에 적은 통화 기록은 새 엑셀로 넘어오지 않으므로 지난주 파일을 따로 보관한다.",
         "뺀 계약: 준공일이 지난 것, 이름에 " + "·".join(config.NO_LABOR_WORDS) + "이 들어간 것. 빠진 계약은 '전체(참고)' 시트에 있다.",
         "맨 오른쪽 회색 '계산용' 칸은 점검 수식이 쓰는 칸이다. 고치지 않는다.",
         "",

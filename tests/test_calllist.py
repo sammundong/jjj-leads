@@ -183,6 +183,16 @@ def test_check_formula_blocks_in_order(tmp_path):
         assert depth == 0 and deepest < 64, name
 
 
+def test_region_first_puts_gyeongnam_on_top():
+    """경남 → 부산 → 울산 → 그 밖의 순서로 모으고, 같은 지역 안에서는 원래 순서를 지킨다."""
+    places = ["전북(추정)", "부산광역시 사하구", "경상남도 양산시", "서울(추정)", "울산광역시 남구", "경남(추정)", ""]
+    rows = [{"_표시": {"근무 위치": place, "현장명": str(i)}} for i, place in enumerate(places)]
+    got = [row["_표시"]["현장명"] for row in calllist.region_first(rows)]
+    assert got == ["2", "5", "1", "4", "0", "3", "6"]
+    assert calllist.place_rank("경남 밀양시") == 0 and calllist.place_rank(None) == 3
+    assert "경남" in "\n".join(calllist.notes())
+
+
 def test_extra_note_has_no_line_break():
     made = calllist.formulas(3)
     assert "\n" not in made[calllist.C_EXTRA] and "CHAR(10)" not in made[calllist.C_EXTRA]
