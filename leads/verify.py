@@ -122,6 +122,8 @@ def check(stamp):
         states[state] = states.get(state, 0) + 1
         if row["추가 사항"].value != calllist.AI_NOTE:
             problems.append(f"{r}행 추가 사항: {row['추가 사항'].value!r}")
+        if row[calllist.EXT_TEXT].value not in (None, ""):
+            problems.append(f"{r}행 {calllist.EXT_TEXT}: 확인 전인데 글이 있다")
         if row["모집공고 제목"].value not in (None, ""):
             problems.append(f"{r}행 모집공고 제목: {row['모집공고 제목'].value!r}")
     print(f"LibreOffice로 계산한 등록 점검: {states}")
