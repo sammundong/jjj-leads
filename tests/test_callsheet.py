@@ -97,6 +97,56 @@ def test_paper_sheet_prints_on_a4_landscape(tmp_path):
     assert "파쇄" in ws.oddFooter.center.text
 
 
+def test_guide_sheet_comes_first_and_links_to_region_sheets(tmp_path):
+    """맨 앞 '시작하기' 시트에 지역마다 업체 수와 그 지역 인쇄 시트로 가는 바로 가기가 있다."""
+    wb = load_workbook(_book(tmp_path, 7))  # 경남 3, 부산 2, 기타(서울) 2
+    assert wb.sheetnames[:7] == [
+        callsheet.GUIDE_SHEET, "통화용 경남", "통화용 부산", "통화용 기타",
+        callsheet.PRINT_SHEET, callsheet.POST_SHEET, callsheet.SUMMARY_SHEET,
+    ]
+    assert wb.active.title == callsheet.GUIDE_SHEET
+    assert [ws.title for ws in wb.worksheets if ws.sheet_view.tabSelected] == [callsheet.GUIDE_SHEET]
+    guide = wb[callsheet.GUIDE_SHEET]
+    assert guide["B1"].value == callsheet.GUIDE_TITLE and "매크로도 설정도 없다" in guide["B2"].value
+    table = {guide.cell(row=r, column=2).value: r for r in range(6, 14)}
+    assert list(table) == ["경남", "부산", "울산", "경북", "전남", "전북", "기타", "전체"]
+    counts = {name: guide.cell(row=r, column=3).value for name, r in table.items()}
+    assert counts == {"경남": 3, "부산": 2, "울산": 0, "경북": 0, "전남": 0, "전북": 0, "기타": 2, "전체": 7}
+    links = {name: guide.cell(row=r, column=4).hyperlink for name, r in table.items()}
+    assert links["경남"].location == "'통화용 경남'!A1" and links["기타"].location == "'통화용 기타'!A1"
+    assert links["전체"].location == f"'{callsheet.PRINT_SHEET}'!A1"
+    assert links["울산"] is None and guide.cell(row=table["울산"], column=4).value == "이번 주에는 없다"
+    text = " ".join(str(c.value) for row in guide.iter_rows() for c in row if c.value)
+    assert "Ctrl+P" in text and "파쇄" in text and callsheet.GO in text
+    for word in callsheet.SCRIPT_BANNED:
+        assert word not in text, word
+
+
+def test_region_sheet_holds_only_that_region(tmp_path):
+    """지역 시트는 고를 것 없이 그대로 인쇄한다. 번호는 '공고 올리기'의 순위와 같다."""
+    wb = load_workbook(_book(tmp_path, 7))
+    head = callsheet.PAPER_HEAD
+    post = wb[callsheet.POST_SHEET]
+    names = {post.cell(row=r, column=1).value: post.cell(row=r, column=2).value for r in range(3, 10)}
+    seen = []
+    for region, count in (("경남", 3), ("부산", 2), ("기타", 2)):
+        ws = wb[callsheet.region_sheet(region)]
+        assert ws.page_setup.orientation == "landscape" and int(ws.page_setup.paperSize) == 9
+        assert str(head) in (ws.print_title_rows or "") and not ws.auto_filter.ref
+        assert region in ws.cell(row=1, column=1).value and "이대로 인쇄" in ws.cell(row=head - 1, column=1).value
+        assert ws.cell(row=head, column=callsheet.PAPER_COLS).value is None  # '보기' 칸이 없다
+        rows = [r for r in range(head + 1, ws.max_row + 1) if ws.cell(row=r, column=1).value is not None]
+        assert len(rows) == count
+        for r in rows:
+            number = ws.cell(row=r, column=1).value
+            assert names[number] in ws.cell(row=r, column=3).value
+            assert ws.cell(row=r, column=2).value == ("서울" if region == "기타" else region)
+            assert ws.cell(row=r, column=4).value == callsheet.PAPER[0][2]
+            seen.append(number)
+    assert sorted(seen) == list(range(1, 8))
+    assert callsheet.region_sheet("울산") not in wb.sheetnames
+
+
 def test_new_post_sheet_is_blank(tmp_path):
     wb = load_workbook(_book(tmp_path))
     ws = wb[callsheet.POST_SHEET]
