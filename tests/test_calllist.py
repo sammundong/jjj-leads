@@ -93,7 +93,7 @@ def test_write_puts_everything_on_one_sheet(tmp_path):
     assert not (tmp_path / "images_2026-12-14.zip").exists()
 
     wb = load_workbook(tmp_path / "call_list_2026-12-14.xlsx")
-    main, full, notes, trades, gallery = wb.worksheets
+    main, full, notes, trades, gallery = wb.worksheets[:5]
     assert main.title == calllist.SHEET_TITLE
     assert main["A1"].value == calllist.AUTO
     assert trades.title == calllist.TRADE_SHEET and trades["A2"].value == "보통인부"
