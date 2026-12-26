@@ -1,8 +1,11 @@
 name: 리드 수집 (collect, dry-run)
 
-# 전국 공사계약을 수집·거르기 해 output/ 에 저장한다. 수동 실행만.
+# 전국 공사계약을 수집·거르기 해 output/ 에 저장한다.
+# 매주 월요일 07:00(한국 시간)에 저절로 돌고, 필요하면 손으로도 돌린다(2026-12-26 사용자 결정: 엑셀은 매주 새로 만든다).
 # 노션은 건드리지 않는다. 개인 이름·개인 전화번호는 저장 전에 버린다. 회사 대표번호만 corp_phones.csv에 둔다.
 on:
+  schedule:
+    - cron: "0 22 * * 0"  # 일요일 22:00 UTC = 월요일 07:00 한국 시간
   workflow_dispatch:
     inputs:
       top:
@@ -40,7 +43,7 @@ jobs:
       - name: 수집·거르기 (dry-run)
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-        run: python -m leads run --dry-run --top ${{ inputs.top }} --days ${{ inputs.days }}
+        run: python -m leads run --dry-run --top ${{ inputs.top || '300' }} --days ${{ inputs.days || '7' }}
       - name: 결과 저장
         run: |
           git config user.name "github-actions[bot]"
