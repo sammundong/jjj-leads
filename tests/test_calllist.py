@@ -130,10 +130,10 @@ def test_write_puts_everything_on_one_sheet(tmp_path):
     assert row["모집 마감"].number_format == "yyyy-mm-dd hh:mm"
     # 그림을 만들지 않으면 이미지 종류는 '없음'이고 파일 이름은 비어 있다.
     assert row["이미지 종류"].value == "없음" and row["이미지 파일"].value is None
-    # 수식 칸: 제목은 세부 직종에서, 근무위치는 프로젝트 주소에서, 추가 사항은 계산용 칸에서 만든다.
-    for name in ["모집공고 제목", "근무위치 주소", "추가 사항", "등록 점검"]:
+    # 수식 칸: 근무위치는 프로젝트 주소에서, 추가 사항은 계산용 칸에서 만든다. 제목은 사람이 적는 빈칸이다.
+    for name in ["근무위치 주소", "추가 사항", "등록 점검"]:
         assert row[name].data_type == "f"
-    assert row["모집공고 제목"].value == f'=IF({_ref("세부 직종")}="","",{_ref("세부 직종")}&" 모집")'
+    assert "모집공고 제목" in calllist.FORM_COLS and row["모집공고 제목"].value is None
     assert row["근무위치 주소"].value == f'=IF({_ref("주소(도로명)")}="","",{_ref("주소(도로명)")})'
 
     assert full.max_row == 4 and full["B2"].value == "큰건설"
