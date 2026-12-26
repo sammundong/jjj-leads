@@ -1,0 +1,57 @@
+name: 기업 웹 엑셀 검증 (webform)
+
+# 이미 만든 output/call_list_날짜.xlsx를 새 양식(기업 웹 두 등록 창 + 현장 이미지)으로 옮기고,
+# LibreOffice로 수식을 계산해 확인한 뒤 캡처를 docs/check/ 에 남긴다. 계약 API를 부르지 않는다.
+# 수동 실행, 또는 web-form 가지에 올렸을 때(코드를 main에 넣기 전에 검증하는 용도).
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "어느 날 엑셀을 옮기고 확인할지 (output/call_list_날짜.xlsx)"
+        required: true
+        default: "2026-12-26"
+  push:
+    branches: ["web-form"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: webform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  webform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      STAMP: ${{ inputs.date || '2026-12-26' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: 한글 글꼴, LibreOffice, pdftoppm
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-nanum libreoffice-calc poppler-utils
+      - run: pip install -r requirements.txt
+      - name: 단위 테스트 (LibreOffice로 등록 점검 수식 계산 포함)
+        run: python -m pytest -q -rs
+      - name: 엑셀을 새 양식으로 옮기기
+        run: python -m leads.migrate "$STAMP"
+      - name: 확인과 캡처
+        run: python -m leads.verify "$STAMP"
+      - name: 결과 저장
+        # main에서는 확인을 통과했을 때만 저장한다. 검증용 가지에서는 걸린 결과도 보려고 남긴다.
+        if: ${{ success() || (failure() && github.ref != 'refs/heads/main') }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add output
+          if [ -d assets/site_images ]; then git add assets/site_images; fi
+          if [ -d docs/check ]; then git add docs/check; fi
+          git diff --cached --quiet || git commit -m "기업 웹 엑셀 저장"
+          git pull --rebase
+          git push
