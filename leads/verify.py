@@ -22,7 +22,9 @@ from pathlib import Path
 from openpyxl import load_workbook
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-from . import calllist, config, site_images
+from openpyxl.utils import get_column_letter
+
+from . import calllist, callsheet, config, site_images
 from .run import OUT, ROOT
 
 SHOTS = ROOT / "docs" / "check"
@@ -112,6 +114,24 @@ def check(stamp):
     with tempfile.TemporaryDirectory() as tmp:
         calc = load_workbook(convert(path, tmp, "xlsx"), data_only=True)
         _, values = _rows(calc[calllist.SHEET_TITLE])
+        _, post_values = _rows(calc[callsheet.POST_SHEET])
+        summary = [[c.value for c in row] for row in calc[callsheet.SUMMARY_SHEET].iter_rows(min_row=4, max_row=4 + callsheet.SUMMARY_WEEKS)]
+    post_values = [row for row in post_values if row["순위"].value is not None]
+    if len(post_values) != len(rows):
+        problems.append(f"'{callsheet.POST_SHEET}' 줄 수 {len(post_values)} ≠ 현장 {len(rows)}")
+    for r, row in enumerate(post_values, 3):
+        filled = [name for name in callsheet.HUMAN_COLS if row[name].value not in (None, "")]
+        if filled:
+            problems.append(f"'{callsheet.POST_SHEET}' {r}행: 사람이 적는 칸에 값이 있다 {filled}")
+        for name, key, _, _ in callsheet.POST_COLS:
+            if key == callsheet.FORMULA and _is_error(row[name].value):
+                problems.append(f"'{callsheet.POST_SHEET}' {r}행 {name}: {row[name].value}")
+        if row[callsheet.GO].value not in (None, ""):
+            problems.append(f"'{callsheet.POST_SHEET}' {r}행: 통화 전인데 '{row[callsheet.GO].value}'")
+    for line in summary:
+        if any(_is_error(v) for v in line) or any(v not in (0, None) for v in line[1:]):
+            problems.append(f"'{callsheet.SUMMARY_SHEET}': 새 엑셀인데 0이 아니다 {line[1:]}")
+    print(f"'{callsheet.PRINT_SHEET}', '{callsheet.POST_SHEET}' {len(post_values)}줄, '{callsheet.SUMMARY_SHEET}' 확인")
     made = [name for name, key, _, _ in calllist.SHEET_COLS if key == calllist.FORMULA]
     states = {}
     for r, row in enumerate(values, 3):
@@ -153,6 +173,10 @@ def capture(stamp):
         ("2_images", calllist.SHEET_TITLE, f"{col('프로젝트명')}1:{col('모집 인원')}8"),
         ("3_check", calllist.SHEET_TITLE, f"{col('일급(원)')}1:{col('출처')}8"),
         ("4_gallery", calllist.GALLERY_SHEET, "A1:E13"),
+        ("6_callsheet", callsheet.PRINT_SHEET, f"A1:{get_column_letter(callsheet.PAPER_COLS)}{len(callsheet.SCRIPT) + 10}"),
+        ("7_post", callsheet.POST_SHEET, f"A1:{callsheet._col('통화 가능 시간')}8"),
+        ("8_post_track", callsheet.POST_SHEET, f"{callsheet._col('확인 문자 문안')}1:{callsheet._col('다시 확인')}8"),
+        ("9_summary", callsheet.SUMMARY_SHEET, "A1:G13"),
     ]
     made = []
     with tempfile.TemporaryDirectory() as tmp:

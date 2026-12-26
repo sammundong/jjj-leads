@@ -790,10 +790,12 @@ def write_xlsx(path, chosen, everything, images=True, image_dir=None, photo_dir=
             _fill_sheet(full, everything)
         notes_ws = wb.create_sheet(NOTES_SHEET)
         notes_ws.column_dimensions["A"].width = 120
-        for r, line in enumerate(notes(), 1):
+        from . import callsheet  # callsheet가 이 모듈을 쓰므로 여기서 불러온다
+        for r, line in enumerate(notes() + callsheet.notes(), 1):
             _put(notes_ws, r, 1, line)
         _trade_sheet(wb.create_sheet(TRADE_SHEET))
         _gallery_sheet(wb.create_sheet(GALLERY_SHEET), gallery, pictures)
+        callsheet.add_sheets(wb, chosen)
         wb.save(path)  # 축소본 파일은 저장할 때 읽으므로 임시 폴더 안에서 저장한다
     return pictures, gallery
 
