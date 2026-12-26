@@ -17,7 +17,12 @@ def _lead(i):
         "계약구분": "신규", "공종": "건축공사", "착공일": str(TODAY - timedelta(days=30)),
         "준공일": str(TODAY + timedelta(days=300)), "계약방법": "제한경쟁", "직종": "철근공",
         "출처": "https://example.com/a", "untyCntrctNo": str(i), "기업전화": "051-000-0000",
+        "회사주소": HOMES[i % 3],
     }
+
+
+# 회사 주소: 줄 번호를 3으로 나눈 나머지가 0이면 경남, 1이면 부산, 2면 서울(기타)
+HOMES = ["경상남도 창원시 성산구 가상로 1", "부산광역시 사하구 가상로 2", "서울특별시 마포구 가상로 3"]
 
 
 def _book(tmp_path, count=3):
@@ -64,18 +69,30 @@ def test_paper_sheet_prints_on_a4_landscape(tmp_path):
     ws = wb[callsheet.PRINT_SHEET]
     assert ws.page_setup.orientation == "landscape" and int(ws.page_setup.paperSize) == 9
     assert ws.sheet_properties.pageSetUpPr.fitToPage and not int(ws.page_setup.fitToHeight or 0)
-    head = len(callsheet.SCRIPT) + 5
-    assert ws.cell(row=head, column=2).value.startswith("업체")
+    head = callsheet.PAPER_HEAD
+    assert [ws.cell(row=head, column=c).value for c in (1, 2, 3)] == callsheet.PAPER_LEFT
+    assert ws.cell(row=head, column=callsheet.PAPER_COLS).value == callsheet.SHOW
     assert str(head) in (ws.print_title_rows or "")
     top = " ".join(str(ws.cell(row=r, column=1).value) for r in range(1, head))
     assert "첫 인사" in top and "거절당했을 때" in top and "보관·폐기" in top and "★" in top
+    # 지역 고르기 칸: 처음에는 '전체'이고 선택지는 전체, 여섯 지역, 기타다.
+    pick = ws[callsheet.PAPER_PICK.replace("$", "")]
+    assert pick.value == "전체"
+    assert callsheet.REGION_CHOICES == ["전체", "경남", "부산", "울산", "경북", "전남", "전북", "기타"]
+    lists = [dv.formula1 for dv in ws.data_validations.dataValidation]
+    assert '"' + ",".join(callsheet.REGION_CHOICES) + '"' in lists
+    # 머리글에 자동 필터가 걸려 있고, 보기 칸은 O인 줄만 보이게 되어 있다.
+    assert ws.auto_filter.ref.startswith(f"A{head}:")
+    assert ws.auto_filter.filterColumn[0].colId == callsheet.PAPER_COLS - 1
     # 한 업체가 한 줄이고, 미리 인쇄되는 것은 공공데이터뿐이다.
     row = [ws.cell(row=head + 1, column=c).value for c in range(1, callsheet.PAPER_COLS + 1)]
-    assert row[0] == 1
-    assert "가상건설0" in row[1] and "051-000-0000" in row[1] and "가상 현장 0" in row[1]
-    assert "위치: " in row[1] and "직종(추정): 철근공" in row[1]
-    assert row[2:] == [text for _, _, text, _ in callsheet.PAPER]
-    assert "□ 컨택 성공" in row[2] and "□ 예" in row[7]
+    assert row[0] == 1 and row[1] == "경남"
+    assert "가상건설0" in row[2] and "051-000-0000" in row[2] and "가상 현장 0" in row[2]
+    assert "현장 위치: " in row[2] and "회사 소재지: 경남 창원시" in row[2] and "직종(추정): 철근공" in row[2]
+    assert row[3:-1] == [text for _, _, text, _ in callsheet.PAPER]
+    assert "□ 컨택 성공" in row[3] and "□ 예" in row[8]
+    assert row[-1].startswith("=IF(") and ws.cell(row=head + 1, column=callsheet.PAPER_COLS).data_type == "f"
+    assert ws.cell(row=head + 2, column=2).value == "부산" and ws.cell(row=head + 3, column=2).value == "서울"
     assert ws.cell(row=head + 3, column=1).value == 3 and ws.cell(row=head + 4, column=1).value is None
     assert "파쇄" in ws.oddFooter.center.text
 
@@ -142,6 +159,7 @@ def calc(tmp_path_factory):
         row.update(change)
         for name, value in row.items():
             ws.cell(row=r, column=col[name]).value = value
+    wb[callsheet.PRINT_SHEET][callsheet.PAPER_PICK.replace("$", "")].value = "기타"
     wb.save(path)
     done = load_workbook(verify.convert(path, tmp / "calc", "xlsx"), data_only=True)
     sheet = done[callsheet.POST_SHEET]
@@ -150,7 +168,36 @@ def calc(tmp_path_factory):
         for r in range(3, len(CASES) + 4)
     ]
     summary = [[c.value for c in row[:7]] for row in done[callsheet.SUMMARY_SHEET].iter_rows(min_row=4, max_row=12)]
+    top = callsheet.REGION_TABLE_ROW
+    REGIONS["표"] = [[c.value for c in row[:5]] for row in done[callsheet.SUMMARY_SHEET].iter_rows(min_row=top + 1, max_row=top + 8)]
+    paper = done[callsheet.PRINT_SHEET]
+    REGIONS["보기"] = [
+        paper.cell(row=r, column=callsheet.PAPER_COLS).value or ""
+        for r in range(callsheet.PAPER_HEAD + 1, callsheet.PAPER_HEAD + len(CASES) + 2)
+    ]
     return rows, summary
+
+
+REGIONS = {}
+
+
+def test_region_summary_table(calc):
+    """지역마다 업체 수, 전화한 곳, 컨택 성공, 공고로 올린 곳."""
+    assert REGIONS["표"] == [
+        ["경남", 6, 5, 4, 0],
+        ["부산", 5, 5, 4, 1],
+        ["울산", 0, 0, 0, 0],
+        ["경북", 0, 0, 0, 0],
+        ["전남", 0, 0, 0, 0],
+        ["전북", 0, 0, 0, 0],
+        ["기타", 5, 5, 4, 1],
+        ["합계", 16, 15, 12, 2],
+    ]
+
+
+def test_region_choice_marks_rows_to_show(calc):
+    """지역 고르기 칸에서 '기타'를 고르면 여섯 지역이 아닌 회사의 줄에만 O가 뜬다."""
+    assert REGIONS["보기"] == ["O" if i % 3 == 2 else "" for i in range(len(CASES) + 1)]
 
 
 @pytest.mark.parametrize("index", range(len(CASES)))
