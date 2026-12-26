@@ -88,9 +88,13 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
         f"기업 전화번호: {len(chosen)}곳 중 {with_phone}곳 "
         f"(저장분 {cached}, API 신규 {fetched}, 조달업체 API {api})"
     )
-    calllist.write(OUT, stamp, chosen, everything)
+    # 엑셀을 만들 때 현장 이미지도 함께 넣는다. 그림을 못 만들어도 엑셀은 만들어진다.
+    images = calllist.write(OUT, stamp, chosen, everything)
     print(
         f"엑셀: output/call_list_{stamp}.xlsx "
         f"(현장 목록 {len(chosen)}곳, 전체 {len(everything)}건)"
+    )
+    print(
+        f"현장 이미지: {images['그림 줄']}줄에 그림, output/images_{stamp}.zip에 {images['이미지']}장"
     )
     return 0
