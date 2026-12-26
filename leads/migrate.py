@@ -49,6 +49,10 @@ def main(stamp):
     path = OUT / f"call_list_{stamp}.xlsx"
     old = load_workbook(path)
     before = read_rows(old[calllist.SHEET_TITLE])
+    # 경남권을 앞으로 모은다(같은 지역 안의 순서는 그대로). 아래 비교도 이 순서로 한다.
+    before = sorted(before, key=lambda row: calllist.place_rank(row.get("근무 위치")))
+    near = sum(1 for row in before if calllist.place_rank(row.get("근무 위치")) < len(calllist.REGION_FIRST))
+    print(f"줄 순서: {calllist.REGION_FIRST_NAME}. 경남권 {near}곳")
     missing = [name for name in PUBLIC_COLS if name not in before[0]]
     if missing:
         print(f"옮길 엑셀에 없는 칸: {missing}")
