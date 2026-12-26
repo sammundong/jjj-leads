@@ -11,7 +11,7 @@ on:
         required: true
         default: "2026-12-26"
   push:
-    branches: ["web-form", "admin-account"]
+    branches: ["web-form*"]
 
 permissions:
   contents: write
