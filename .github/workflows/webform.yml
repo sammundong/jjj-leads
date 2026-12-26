@@ -11,7 +11,7 @@ on:
         required: true
         default: "2026-12-26"
   push:
-    branches: ["web-form"]
+    branches: ["web-form", "admin-account"]
 
 permissions:
   contents: write
@@ -39,6 +39,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: 단위 테스트 (LibreOffice로 등록 점검 수식 계산 포함)
         run: python -m pytest -q -rs
+      - name: corp_phones.csv 홈페이지 칸의 이메일 지우기
+        run: python -m leads.corp
       - name: 엑셀을 새 양식으로 옮기기
         run: python -m leads.migrate "$STAMP"
       - name: 확인과 캡처
@@ -50,6 +52,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add output
+          if [ -f corp_phones.csv ]; then git add corp_phones.csv; fi
           if [ -d assets/site_images ]; then git add assets/site_images; fi
           if [ -d docs/check ]; then git add docs/check; fi
           git diff --cached --quiet || git commit -m "기업 웹 엑셀 저장"

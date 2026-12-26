@@ -5,11 +5,17 @@
   2. Claude가 회사 공식 홈페이지 등을 검색해 직접 적어 넣은 줄 (README 참고)
 
 회사 대표번호만 다룬다. 대표자 이름은 읽지 않고, 휴대전화(010 등)로 보이는 번호는 버린다.
+홈페이지 칸에 이메일 주소가 들어온 것도 버린다(API가 홈페이지 자리에 이메일을 주는 회사가 있다).
+실행할 때마다 저장분을 다시 훑어, 이메일이 남아 있으면 지우고 파일을 고쳐 쓴다.
+
+저장분만 훑기: python -m leads.corp
 """
 import csv
 import re
+import sys
 import time
 from datetime import date
+from pathlib import Path
 
 import requests
 
@@ -29,15 +35,31 @@ def clean_phone(value):
     return text
 
 
-def load(path):
-    """corp_phones.csv를 읽어 줄 목록으로 돌려준다. 없으면 빈 목록."""
+def clean_home(value):
+    """홈페이지 주소면 그대로, 이메일 주소(@가 든 값)면 빈 문자열."""
+    text = str(value or "").strip()
+    return "" if "@" in text else text
+
+
+def _read(path):
+    """(줄 목록, 홈페이지 칸에서 이메일을 지운 회사 이름들)"""
     if not path.exists():
-        return []
+        return [], []
     with path.open(encoding="utf-8-sig", newline="") as f:
         rows = [{c: (row.get(c) or "").strip() for c in COLS} for row in csv.DictReader(f)]
+    scrubbed = []
     for row in rows:
         row["기업전화"] = clean_phone(row["기업전화"])
-    return [row for row in rows if row["회사"] or row["사업자번호"]]
+        home = clean_home(row["홈페이지"])
+        if home != row["홈페이지"]:
+            row["홈페이지"] = home
+            scrubbed.append(row["회사"])
+    return [row for row in rows if row["회사"] or row["사업자번호"]], scrubbed
+
+
+def load(path):
+    """corp_phones.csv를 읽어 줄 목록으로 돌려준다. 없으면 빈 목록."""
+    return _read(path)[0]
 
 
 def save(path, rows):
@@ -45,6 +67,14 @@ def save(path, rows):
         writer = csv.DictWriter(f, fieldnames=COLS)
         writer.writeheader()
         writer.writerows(rows)
+
+
+def scrub(path):
+    """저장분의 홈페이지 칸에 이메일이 있으면 지우고 파일을 고쳐 쓴다. 지운 회사 이름들을 돌려준다."""
+    rows, scrubbed = _read(path)
+    if scrubbed:
+        save(path, rows)
+    return scrubbed
 
 
 def find(rows, lead):
@@ -74,7 +104,7 @@ def to_row(lead, item, today):
         "회사": lead.get("원청", ""),
         "기업전화": clean_phone(item.get("telNo")),
         "회사주소": address,
-        "홈페이지": str(item.get("hmpgAdrs") or "").strip(),
+        "홈페이지": clean_home(item.get("hmpgAdrs")),
         "출처": "조달업체 기본정보 API",
         "확인일": today.isoformat(),
     }
@@ -103,7 +133,9 @@ def fetch(key, lead, session, today):
 def fill(key, leads, path, today=None):
     """리드에 기업전화·회사주소·홈페이지를 붙인다. (저장분에서 채운 수, API로 새로 채운 수, API 상태)"""
     today = today or date.today()
-    rows = load(path)
+    rows, scrubbed = _read(path)
+    if scrubbed:
+        print(f"corp_phones.csv 홈페이지 칸에서 이메일을 지운 회사 {len(scrubbed)}곳: {', '.join(scrubbed)}")
     session = requests.Session()
     cached = fetched = 0
     api = "쓰지 않음"
@@ -126,6 +158,12 @@ def fill(key, leads, path, today=None):
         if row:
             for col in ("기업전화", "회사주소", "홈페이지"):
                 lead[col] = row[col]
-    if fetched:
+    if fetched or scrubbed:
         save(path, rows)
     return cached, fetched, api
+
+
+if __name__ == "__main__":
+    names = scrub(Path(__file__).resolve().parent.parent / "corp_phones.csv")
+    print(f"corp_phones.csv 홈페이지 칸에서 이메일을 지운 회사 {len(names)}곳: {', '.join(names)}")
+    sys.exit(0)

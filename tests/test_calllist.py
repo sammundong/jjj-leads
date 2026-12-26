@@ -139,7 +139,7 @@ def test_write_puts_everything_on_one_sheet(tmp_path):
     assert full.max_row == 4 and full["B2"].value == "큰건설"
     text = "\n".join(c.value or "" for c in notes["A"])
     assert "추정" in text and "직업안정법" in text
-    assert "인력사무소 배치로만" in text and "이미지 파일" in text and "외부 공고" in text
+    assert "인력사무소 배치로만" in text and "이미지 파일" in text and "관리자 계정에서 올린다" in text
 
 
 def _ref(name, row=3):
@@ -157,7 +157,7 @@ def test_check_formula_blocks_in_order(tmp_path):
     assert formula.endswith(f'"{calllist.READY}"' + ")" * 21)
     # 6절의 순서대로 막는다.
     texts = [
-        "업체 확인 전", "게재 동의 필요", "고용 회사 확인", "업체 계정으로 올려야 함", "빈칸: ",
+        "업체 확인 전", "게재 동의 필요", "고용 회사 확인", "등록할 계정 확인", "빈칸: ",
         "빈칸: 타 팀 합류 허용", "지급 기준일 필요", "직종은 목록에서 고르기", "보통인부는 개인, 주급·월급만 가능",
         "프로젝트 날짜 확인", "근무시간 확인", "휴게시간 확인", "작업일 확인", "야간 근무는 따로 확인",
         "최저임금 미달: ", "번호 공개 동의 필요", "사업자 상태 확인", "체불·산재 명단 확인",
