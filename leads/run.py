@@ -80,14 +80,31 @@ def run(dry_run=True, top=config.TOP_N, days=config.COLLECT_DAYS):
     if client:
         published = notion.publish(client, to_call, today)
         print(f"노션: {len(published)}곳 추가")
-    # 엑셀에는 공고를 올릴 수 있는 현장을 모두 넣는다(같은 회사의 다른 현장도 한 줄씩).
-    # 회사 주소가 있어야 지역 순서로 세울 수 있으므로 전화번호·주소를 먼저 채우고 줄을 세운다.
-    # 현장지역 조회(SITE_INFO_MAX)와 회사 정보 조회 건수를 늘리지 않으려고 점수 상위 SHEET_MAX곳 안에서만 순서를 바꾼다.
-    pool = to_call[:config.SHEET_MAX]
+    # 엑셀을 최대한 경남 업체로 채운다(2026-12-26 사용자 결정).
+    # 회사 주소가 있어야 지역을 알 수 있으므로, 공고를 올릴 수 있는 현장 중 CORP_LOOKUP_MAX곳까지 회사 주소를 확인하고
+    # 지역 순서(경남 → 부산 → …)로 세운 뒤 앞에서부터 SHEET_MAX줄을 싣는다.
+    pool = calllist.lookup_first(to_call)[:config.CORP_LOOKUP_MAX]
     cached, fetched, api = corp.fill(key, pool, ROOT / "corp_phones.csv", today)
-    chosen = calllist.region_first(pool)
+    ordered = calllist.region_first(pool)
+    # 새로 앞에 온 현장 가운데 현장지역·업종을 아직 묻지 않은 것을 묻는다(많아야 SHEET_MAX건).
+    asked_numbers = {x["untyCntrctNo"] for x in asked_leads}
+    more = [x for x in ordered[:config.SHEET_MAX] if x["untyCntrctNo"] not in asked_numbers]
+    if more:
+        asked, filled = site.add_site_info(key, more)
+        for x in more:
+            if x.get("현장지역") or x.get("업종"):
+                x.update(labor.estimate(x))
+                same = by_number.get(x["untyCntrctNo"])
+                if same is not None:
+                    same.update({k: x[k] for k in ("현장지역", "업종", "직종")})
+        print(f"앞에 온 현장의 현장지역·업종 조회 {asked}건 중 {filled}건 채움")
+    # 업종을 알고 보니 인력이 안 드는 계약이면 뺀다.
+    chosen = [x for x in ordered if postable.needs_labor(x)][:config.SHEET_MAX]
     home = sum(1 for x in chosen if calllist.shown(x)["회사 지역"] == calllist.HOME)
-    print(f"엑셀 줄 순서: {calllist.REGION_FIRST_NAME}. 회사가 {calllist.HOME}인 현장 {home}곳이 맨 앞에 있다")
+    print(
+        f"회사 주소 확인 {len(pool)}곳(공고를 올릴 수 있는 현장 {len(to_call)}곳 중). "
+        f"엑셀 줄 순서: {calllist.REGION_FIRST_NAME}. 회사가 {calllist.HOME}인 현장 {home}곳이 맨 앞에 있다"
+    )
     with_phone = sum(1 for x in chosen if x.get("기업전화"))
     print(
         f"기업 전화번호: {len(chosen)}곳 중 {with_phone}곳 "
